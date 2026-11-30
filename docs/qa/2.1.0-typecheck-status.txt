@@ -1,0 +1,9 @@
+ULTIMATE RACING 2.1.0 local validation
+
+PASS: Strict TypeScript check of all src/game/**/*.ts sources using global TypeScript 5.8.3, --strict, --noUnusedLocals and --noUnusedParameters. A temporary type-only `three` module declaration shim was used because npm packages were not installable in this environment. The renderer, settings bridge and canvas fallback are deliberately marked @ts-nocheck and therefore are not type-checked internally.
+PASS: TypeScript emitted 27 browser ES modules into public/game/.
+PASS: Node.js ESM syntax parser checked all 27 emitted JavaScript modules.
+PASS: Relative imports from emitted modules all resolve to local files.
+PASS: TypeScript transpile parser read 5 app/TSX/Electron source files with zero syntax diagnostics. This is syntax parsing, not dependency-aware type checking.
+BLOCKED: npm install/package-lock generation failed with EAI_AGAIN resolving registry.npmjs.org. Next.js and Electron package builds were not run.
+NOT RUN: real browser 3D gameplay, actual FPS/CPU/GPU/memory sampling, Windows installer/portable build, and extended live play.

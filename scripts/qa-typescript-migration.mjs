@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
+const exists = relative => fs.existsSync(path.join(root, relative));
+const report = [];
+function check(name, fn) {
+  try { fn(); report.push({ name, status: 'PASS' }); }
+  catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
+}
+
+check('version metadata is 2.1.0', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.1.0'));
+check('20 tracks are preserved', () => {
+  const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
+  assert.equal((source.match(/\{name:'/g) ?? []).length, 20);
+});
+check('20 vehicle entries are preserved', () => assert.equal((read('src/game/vehicles/CarData.ts').match(/\{id:'UR-X\d{2}'/g) ?? []).length, 20));
+check('24 AI opponents remain configured', () => assert.match(read('src/game/runtime/MainEngine.ts'), /for\(let i=0;i<24;i\+\+\)aiCars\.push\(makeAICar\(i\)\)/));
+check('HTML uses a single external module entry', () => {
+  const html = read('public/game/index.html');
+  assert.match(html, /<script type="module" src="\.\/main\.js"><\/script>/);
+  assert.equal((html.match(/<script\b/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /<script\b[^>]*>\s*[^<\s]/i);
+});
+check('game CSS is extracted', () => {
+  assert.match(read('public/game/index.html'), /<link rel="stylesheet" href="\.\/game\.css">/);
+  assert.ok(fs.statSync(path.join(root, 'public/game/game.css')).size > 10000);
+});
+check('game entry and engine modules exist', () => {
+  for (const file of ['src/game/main.ts','src/game/runtime/MainEngine.ts','src/game/core/GameEngine.ts','src/game/fallback/CanvasFallback.ts','src/game/input/SettingsBridge.ts']) assert.ok(exists(file), file);
+});
+check('fixed timestep and keyboard input are modular', () => {
+  assert.match(read('src/game/core/GameConfig.ts'), /fixedDeltaSeconds:\s*1\s*\/\s*120/);
+  assert.match(read('src/game/core/GameLoop.ts'), /class FixedTimestepLoop/);
+  assert.match(read('src/game/input/InputManager.ts'), /class InputManager/);
+  assert.match(read('src/game/runtime/MainEngine.ts'), /physicsLoop\.advance\(/);
+  assert.match(read('src/game/runtime/MainEngine.ts'), /inputManager\.attach\(/);
+});
+check('typed gameplay systems are split into modules', () => {
+  for (const file of [
+    'src/game/physics/DriftSystem.ts','src/game/physics/CollisionSystem.ts','src/game/physics/VehiclePhysics.ts',
+    'src/game/physics/NitroSystem.ts','src/game/vehicles/CarData.ts','src/game/vehicles/CarManager.ts',
+    'src/game/tracks/TrackData.ts','src/game/tracks/TrackManager.ts','src/game/ai/AIDifficulty.ts',
+    'src/game/systems/GrandPrixSystem.ts','src/game/types/VehicleTypes.ts',
+    'src/game/rendering/Camera.ts','src/game/rendering/Renderer.ts',
+  ]) assert.ok(exists(file), file);
+});
+check('React TSX host and typed Electron entry points exist', () => {
+  for (const file of ['src/components/GameCanvas.tsx','app/page.tsx','electron/main.ts','electron/preload.ts','electron/tsconfig.json']) assert.ok(exists(file), file);
+  assert.match(read('electron/main.ts'), /contextIsolation: true/);
+  assert.match(read('electron/main.ts'), /nodeIntegration: false/);
+  assert.match(read('electron/main.ts'), /sandbox: true/);
+});
+check('static export and Vercel output remain configured', () => {
+  assert.match(read('next.config.ts'), /output:\s*'export'/);
+  const vercel = JSON.parse(read('vercel.json'));
+  assert.equal(vercel.outputDirectory, 'out');
+  assert.equal(vercel.buildCommand, 'npm run build:web');
+});
+check('strict TypeScript project configurations exist', () => {
+  assert.equal(JSON.parse(read('tsconfig.json')).compilerOptions.strict, true);
+  assert.equal(JSON.parse(read('tsconfig.game.json')).compilerOptions.strict, true);
+  assert.equal(JSON.parse(read('electron/tsconfig.json')).compilerOptions.strict, true);
+});
+check('HTML has no inline scripts or static inline styles', () => {
+  const html = read('public/game/index.html');
+  assert.doesNotMatch(html, /style\s*=/i);
+  assert.equal((html.match(/<script\b/g) ?? []).length, 1);
+  assert.match(html, /<script type="module" src="\.\/main\.js"><\/script>/);
+});
+check('Electron uses a secure module-compatible custom protocol', () => {
+  const source = read('electron/main.ts');
+  assert.match(source, /registerSchemesAsPrivileged/);
+  assert.match(source, /protocol\.handle\('ur'/);
+  assert.match(source, /contextIsolation: true/);
+  assert.match(source, /nodeIntegration: false/);
+  assert.match(source, /sandbox: true/);
+});
+check('legacy compatibility boundaries are explicitly documented', () => {
+  const files = ['src/game/runtime/MainEngine.ts','src/game/input/SettingsBridge.ts','src/game/fallback/CanvasFallback.ts'];
+  for (const file of files) assert.match(read(file), /^\/\/ @ts-nocheck/m, file);
+  assert.match(read('docs/TS_MIGRATION_2.1.0_KO.md'), /완전한 strict TypeScript/);
+});
+
+for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);
+const failed = report.filter(item => item.status === 'FAIL');
+console.log(`\n${report.length - failed.length}/${report.length} migration checks passed.`);
+if (failed.length) process.exitCode = 1;

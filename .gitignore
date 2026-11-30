@@ -1,0 +1,8 @@
+node_modules/
+.next/
+out/
+electron-dist/
+release/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

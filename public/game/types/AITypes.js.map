@@ -1,0 +1,1 @@
+{"version":3,"file":"AITypes.js","sourceRoot":"","sources":["../../../src/game/types/AITypes.ts"],"names":[],"mappings":"","sourcesContent":["export type AIDifficultyLevel = 'easy' | 'normal' | 'hard' | 'expert';\nexport interface AIDifficultyConfig { readonly speed: number; readonly aggression: number; readonly yieldDistance: number; }\n"]}
