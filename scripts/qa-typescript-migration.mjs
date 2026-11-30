@@ -54,8 +54,17 @@ check('React TSX host and typed Electron entry points exist', () => {
   assert.match(read('electron/main.ts'), /nodeIntegration: false/);
   assert.match(read('electron/main.ts'), /sandbox: true/);
 });
+<<<<<<< Updated upstream
 check('static export and Vercel auto-detected output are configured', () => {
   assert.match(read('next.config.ts'), /output:\s*'export'/);
+=======
+check('Vercel uses the standard Next.js output while local/Electron builds keep static export', () => {
+  const nextConfig = read('next.config.ts');
+  assert.match(nextConfig, /process\.env\.VERCEL === '1'/, 'Vercel build detection must use the documented VERCEL environment variable');
+  assert.match(nextConfig, /isVercelBuild\s*\?\s*\{\s*\}/s, 'Vercel must not set output: export');
+  assert.match(nextConfig, /output:\s*'export'/, 'non-Vercel builds must keep Electron static export');
+  assert.match(nextConfig, /assetPrefix:\s*'\.'/s, 'relative asset prefix must remain limited to static export');
+>>>>>>> Stashed changes
   const vercel = JSON.parse(read('vercel.json'));
   assert.equal(vercel.buildCommand, 'npm run build:web');
   assert.equal(vercel.framework, 'nextjs');

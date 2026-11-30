@@ -1,0 +1,17 @@
+PASS version metadata is 2.1.0
+PASS 20 tracks are preserved
+PASS 20 vehicle entries are preserved
+PASS 24 AI opponents remain configured
+PASS HTML uses a single external module entry
+PASS game CSS is extracted
+PASS game entry and engine modules exist
+PASS fixed timestep and keyboard input are modular
+PASS typed gameplay systems are split into modules
+PASS React TSX host and typed Electron entry points exist
+PASS Vercel uses the standard Next.js output while local/Electron builds keep static export
+PASS strict TypeScript project configurations exist
+PASS HTML has no inline scripts or static inline styles
+PASS Electron uses a secure module-compatible custom protocol
+PASS legacy compatibility boundaries are explicitly documented
+
+15/15 migration checks passed.
