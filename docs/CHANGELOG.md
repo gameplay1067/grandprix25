@@ -1,3 +1,9 @@
+## 2.1.0 Vercel build mode fix
+
+- Use Vercel's `VERCEL=1` environment marker to build the standard `.next` output on Vercel.
+- Preserve static `out/` export for local/Electron and static-host builds.
+- Keep Vercel `outputDirectory` unset.
+
 # Changelog
 
 ## 2.1.0 — TypeScript modular migration base

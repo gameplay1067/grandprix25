@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "compiledModuleCount": 27,
+  "syntaxChecked": 27,
+  "localImportReferencesChecked": true,
+  "missingLocalImports": 0,
+  "externalThreeCdnImportsRemain": true,
+  "htmlUsesExternalCssAndModuleEntry": true
+}

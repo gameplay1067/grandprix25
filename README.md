@@ -50,9 +50,13 @@ npm run build:web
 npm start
 ```
 
-`npm run build:web`은 게임 TypeScript 모듈을 `public/game/`에 컴파일한 다음 Next.js 정적 출력을 `out/`에 생성해. `npm start`는 `out/`을 로컬 미리보기 서버로 제공해.
+`npm run build:web`은 게임 TypeScript 모듈을 `public/game/`에 컴파일한 다음 Next.js를 빌드해. Vercel 배포에서는 Vercel이 제공하는 `VERCEL=1` 환경 변수를 감지해 일반 Next.js 빌드(`.next/`)를 생성하고, 로컬/Electron 빌드에서는 정적 export(`out/`)를 생성해. `npm start`는 로컬 정적 export의 `out/`을 미리보기해.
 
+<<<<<<< Updated upstream
 Vercel에서는 Framework Preset을 `Next.js`, Build Command를 `npm run build:web`로 사용하고 Output Directory override는 비활성화해. `vercel.json`에 `outputDirectory`를 지정하지 않으면 Vercel이 Next.js 빌드 결과를 자동 감지해. Netlify처럼 정적 파일을 직접 배포하는 호스트에서는 `npm run build:web` 실행 후 `out`을 배포 디렉터리로 사용해.
+=======
+Vercel에서는 Framework Preset을 `Next.js`, Build Command를 `npm run build:web`로 사용하고 Output Directory override는 비활성화해. `vercel.json`에도 `outputDirectory`를 지정하지 않아야 해. Netlify처럼 정적 파일을 직접 배포하는 호스트에서는 Vercel 환경 변수가 설정되지 않으므로 `npm run build:web` 실행 후 `out`을 배포 디렉터리로 사용해.
+>>>>>>> Stashed changes
 
 ## Windows Electron 빌드
 
