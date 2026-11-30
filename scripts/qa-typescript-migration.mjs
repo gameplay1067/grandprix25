@@ -54,11 +54,12 @@ check('React TSX host and typed Electron entry points exist', () => {
   assert.match(read('electron/main.ts'), /nodeIntegration: false/);
   assert.match(read('electron/main.ts'), /sandbox: true/);
 });
-check('static export and Vercel output remain configured', () => {
+check('static export and Vercel auto-detected output are configured', () => {
   assert.match(read('next.config.ts'), /output:\s*'export'/);
   const vercel = JSON.parse(read('vercel.json'));
-  assert.equal(vercel.outputDirectory, 'out');
   assert.equal(vercel.buildCommand, 'npm run build:web');
+  assert.equal(vercel.framework, 'nextjs');
+  assert.ok(!Object.hasOwn(vercel, 'outputDirectory'), 'Vercel outputDirectory override must be omitted for Next.js');
 });
 check('strict TypeScript project configurations exist', () => {
   assert.equal(JSON.parse(read('tsconfig.json')).compilerOptions.strict, true);
