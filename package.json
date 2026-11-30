@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "ULTIMATE RACING 2.1.0 — staged modular TypeScript game runtime with Next.js and Electron",
+  "description": "ULTIMATE RACING 2.2.0 — independent multi-key input and engine stability update",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",
@@ -18,7 +18,8 @@
     "lint": "npm run typecheck",
     "qa:migration": "node scripts/qa-typescript-migration.mjs",
     "qa:runtime": "node scripts/qa-runtime-output.mjs",
-    "qa": "npm run qa:migration && npm run qa:runtime"
+    "qa": "npm run game:build && npm run qa:migration && npm run qa:runtime && npm run qa:input",
+    "qa:input": "node scripts/qa-input-system.mjs"
   },
   "dependencies": {
     "next": "15.5.29",

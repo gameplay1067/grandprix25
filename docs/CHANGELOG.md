@@ -1,3 +1,13 @@
+## 2.2.0 — Input System & Engine Optimization
+
+- Replaced action-flag-only keyboard handling with a physical-key Set and token reference counts.
+- Captured keydown/keyup independently; key release no longer clears another held key.
+- Added `VehicleController.resolveVehicleInput()` to keep throttle, brake, steering, drift and nitro axes independent.
+- Opposing longitudinal (W+S) and steering (A+D) inputs resolve to neutral instead of combining to invalid values.
+- Clears input state on blur/visibility loss, focus regain, race start, menu return, and pause/resume.
+- Added a 19-case input QA harness and average/maximum frame-time display to the F3 overlay.
+- Actual browser/hardware keyboard rollover, 80 FPS target and full production build remain to be verified on the user's deployed environment.
+
 ## 2.1.0 Vercel build mode fix
 
 - Use Vercel's `VERCEL=1` environment marker to build the standard `.next` output on Vercel.

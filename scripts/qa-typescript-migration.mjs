@@ -12,7 +12,7 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.1.0', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.1.0'));
+check('version metadata is 2.2.0', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.2.0'));
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
   assert.equal((source.match(/\{name:'/g) ?? []).length, 20);
@@ -39,6 +39,25 @@ check('fixed timestep and keyboard input are modular', () => {
   assert.match(read('src/game/runtime/MainEngine.ts'), /physicsLoop\.advance\(/);
   assert.match(read('src/game/runtime/MainEngine.ts'), /inputManager\.attach\(/);
 });
+check('2.2.0 input state is Set-backed and independently resolved', () => {
+  const input = read('src/game/input/InputManager.ts');
+  const controller = read('src/game/vehicles/VehicleController.ts');
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(input, /new Set<string>\(\)/);
+  assert.match(input, /keydown', this\.handleKeyDown, true/);
+  assert.match(input, /keyup', this\.handleKeyUp, true/);
+  assert.match(input, /handleFocusLost/);
+  assert.match(controller, /input\.accelerate && input\.brake/);
+  assert.match(controller, /input\.left === input\.right/);
+  assert.match(engine, /resolveVehicleInput\(inputManager\.state\)/);
+  assert.doesNotMatch(engine, /const keyState\s*=\s*inputManager\.state/);
+});
+check('input QA script is wired into the project QA command', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.scripts['qa:input'], 'node scripts/qa-input-system.mjs');
+  assert.match(pkg.scripts.qa, /qa:input/);
+  assert.ok(exists('scripts/qa-input-system.mjs'));
+});
 check('typed gameplay systems are split into modules', () => {
   for (const file of [
     'src/game/physics/DriftSystem.ts','src/game/physics/CollisionSystem.ts','src/game/physics/VehiclePhysics.ts',
@@ -54,17 +73,12 @@ check('React TSX host and typed Electron entry points exist', () => {
   assert.match(read('electron/main.ts'), /nodeIntegration: false/);
   assert.match(read('electron/main.ts'), /sandbox: true/);
 });
-<<<<<<< Updated upstream
-check('static export and Vercel auto-detected output are configured', () => {
-  assert.match(read('next.config.ts'), /output:\s*'export'/);
-=======
 check('Vercel uses the standard Next.js output while local/Electron builds keep static export', () => {
   const nextConfig = read('next.config.ts');
   assert.match(nextConfig, /process\.env\.VERCEL === '1'/, 'Vercel build detection must use the documented VERCEL environment variable');
   assert.match(nextConfig, /isVercelBuild\s*\?\s*\{\s*\}/s, 'Vercel must not set output: export');
   assert.match(nextConfig, /output:\s*'export'/, 'non-Vercel builds must keep Electron static export');
   assert.match(nextConfig, /assetPrefix:\s*'\.'/s, 'relative asset prefix must remain limited to static export');
->>>>>>> Stashed changes
   const vercel = JSON.parse(read('vercel.json'));
   assert.equal(vercel.buildCommand, 'npm run build:web');
   assert.equal(vercel.framework, 'nextjs');
