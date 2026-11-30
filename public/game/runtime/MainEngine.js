@@ -1831,7 +1831,7 @@ export async function startMainEngine() {
         skidPositions[i + 5] = p.z - f.tangent.z * 2;
     } skidGeo.attributes.position.needsUpdate = true; skidGeo.setDrawRange(0, Math.min(skidCount, skidMax) * 2); }
     let steerInput = 0, playerDriftSlip = 0;
-    const STEER_RISE_RATE = 6.5, STEER_RETURN_RATE = 9, STEER_FULL_AUTHORITY_SPEED = 9, STEER_RELEASE_ALIGN = 3.2, STEER_HOLD_ALIGN = 1.25, MAX_HEADING_OFFSET = .75, CORNER_PUSH_FACTOR = .065, CORNER_PUSH_MAX = 2.8;
+    const STEER_RISE_RATE = 6.5, STEER_RETURN_RATE = 9, STEER_FULL_AUTHORITY_SPEED = 9, WALL_SCRUB_DECEL = 40;
     function approachValue(current, target, maxDelta) { return current < target ? Math.min(target, current + maxDelta) : Math.max(target, current - maxDelta); }
     let distanceAlong = 0, speed = 0, laneOffset = 0, vehicleYaw = 0, vehicleYawRate = 0, driftAngle = 0, nitro = .35, boostTimer = 0, driftTime = 0, drifting = false, driftQualityTime = 0, driftQualityElapsed = 0, playerPreviousDistance = 0, playerPreviousLaneOffset = 0;
     let elapsed = 0, bestTime = Number(localStorage.getItem(trackBestKey()) || (selectedTrackIndex === 0 ? localStorage.getItem('ur_neon_best') : '0') || 0), gameState = 'menu', countdownElapsed = 0, finishTime = 0, cameraMode = 0, toastTimer = 0;
@@ -2517,14 +2517,11 @@ export async function startMainEngine() {
         speed = Math.min(speed, maxSpeed);
         speed = Math.max(0, speed);
         // Kinematic spline movement: all racers share the same road corridor and body-envelope rules.
-        // 2.2.1 steering model: the player's heading is tracked *relative to the road*.
-        // Previously vehicleYaw was an absolute world heading, so on every curve the
-        // road rotated underneath a car that kept pointing straight. With no input the
-        // car slowly aimed at the outer wall, and the wall response then rotated it
-        // further *into* the barrier (inverted sign), which made A/D feel unresponsive.
         const frameBefore = trackFrameAt(distanceAlong);
         const roadYaw = Math.atan2(-frameBefore.tangent.x, -frameBefore.tangent.z);
-        let headingOffset = wrapAngle(vehicleYaw - roadYaw);
+        // 2.2.1 steering model: vehicleYaw is an absolute world heading and only
+        // changes from A/D input (or a barrier contact). With W alone the car keeps
+        // driving straight; it never auto-steers to follow the road.
         // Digital keys ramp in/out instead of snapping between -1/0/+1.
         const steerReversing = steer !== 0 && steerInput !== 0 && Math.sign(steer) !== Math.sign(steerInput);
         steerInput = approachValue(steerInput, steer, (steer === 0 || steerReversing ? STEER_RETURN_RATE : STEER_RISE_RATE) * dt);
@@ -2532,14 +2529,12 @@ export async function startMainEngine() {
         // No yaw authority at standstill: the car can no longer spin in place.
         const steeringSpeedGate = clamp(speed / STEER_FULL_AUTHORITY_SPEED, 0, 1);
         const steeringAuthority = (.075 + speed * .0038) * handlingRatio * (drifting ? 1.50 : 1) * steeringSpeedGate;
-        // Self-aligning torque: releasing the keys straightens the car along the road;
-        // while steering it limits how far the nose can be pointed away from the road.
-        const alignGain = steer === 0 ? (drifting ? 2.0 : STEER_RELEASE_ALIGN) : (drifting ? .5 : STEER_HOLD_ALIGN);
-        const targetYawRate = -steerInput * steeringAuthority - headingOffset * alignGain * steeringSpeedGate;
+        // Releasing A/D stops the rotation; the heading stays where the player left it.
+        const targetYawRate = -steerInput * steeringAuthority;
         const yawResponse = 1 - Math.exp(-dt / (drifting ? .20 : .12));
         vehicleYawRate = lerp(vehicleYawRate, targetYawRate, yawResponse);
-        headingOffset = clamp(wrapAngle(headingOffset + vehicleYawRate * dt), -MAX_HEADING_OFFSET, MAX_HEADING_OFFSET);
-        vehicleYaw = wrapAngle(roadYaw + headingOffset);
+        vehicleYaw = wrapAngle(vehicleYaw + vehicleYawRate * dt);
+        let headingOffset = wrapAngle(vehicleYaw - roadYaw);
         // The previous player model calculated driftAngle but never applied it to
         // car.rotation.y; only the lateral travel vector changed. That made the car
         // slide without the chassis visibly turning. Give the body a clear 19–25°
@@ -2554,10 +2549,7 @@ export async function startMainEngine() {
         const driftSlip = playerDriftSlip;
         const travelError = wrapAngle(headingOffset + driftSlip);
         const forwardSpeed = speed * Math.cos(travelError);
-        // Gentle outward push in corners so curves still need a little steering input.
-        const roadCurvature = wrapAngle(trackYawAt(distanceAlong + 6) - trackYawAt(distanceAlong - 6)) / 12;
-        const cornerPush = clamp(speed * speed * roadCurvature * CORNER_PUSH_FACTOR, -CORNER_PUSH_MAX, CORNER_PUSH_MAX);
-        const lateralSpeed = -speed * Math.sin(travelError) + cornerPush;
+        const lateralSpeed = -speed * Math.sin(travelError);
         distanceAlong += forwardSpeed * dt;
         const requestedLane = laneOffset + lateralSpeed * dt;
         const safeRoadLimit = roadLaneLimit(selectedCar, wrapAngle(headingOffset + driftAngle));
@@ -2575,18 +2567,15 @@ export async function startMainEngine() {
                 vehicleYawRate = side * (.10 + edgeContact.strength * .30 + edgeContact.rebound * .010);
                 speed = Math.max(0, speed - edgeContact.speedLoss);
                 playSfx('rail');
+                // Only an actual barrier impact deflects the heading; A/D is otherwise the sole steering source.
+                vehicleYaw = wrapAngle(roadYaw + headingOffset);
+                bodyYaw = playerBodyYaw(vehicleYaw, driftAngle);
             }
             else {
-                // Scraping along the barrier: align with the wall instead of nosing into it.
-                headingOffset += side * intoWall * (1 - Math.exp(-dt / .12));
-                if (-side * vehicleYawRate > 0)
-                    vehicleYawRate *= Math.exp(-dt / .06);
+                // Scraping along the barrier: no automatic rotation, just tyre/wall scrub.
+                speed = Math.max(0, speed - WALL_SCRUB_DECEL * Math.sin(Math.min(intoWall, Math.PI / 2)) * dt);
             }
-            headingOffset = clamp(wrapAngle(headingOffset), -MAX_HEADING_OFFSET, MAX_HEADING_OFFSET);
         }
-        // Keep the heading attached to the road at the new position.
-        vehicleYaw = wrapAngle(trackYawAt(distanceAlong) + headingOffset);
-        bodyYaw = playerBodyYaw(vehicleYaw, driftAngle);
         if (drifting) {
             driftTime += dt;
             driftQualityTime += driftQuality * dt;

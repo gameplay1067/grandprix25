@@ -1,12 +1,11 @@
 ## 2.2.1 — Steering Direction Fix
 
-- Player heading is now tracked relative to the road instead of as an absolute world heading, so the car follows curves instead of slowly aiming at the outer wall when no key is held.
-- Fixed inverted guardrail response: after a barrier hit the car now turns away from the wall instead of being rotated further into it (which made A/D feel unresponsive near walls).
-- Scraping along a barrier aligns the car parallel to the wall instead of keeping the nose pointed into it.
-- Keyboard steering ramps in/out smoothly; releasing A/D self-centres the car along the road.
+- No auto-steering: the heading is an absolute world direction that only changes from A/D input or a real barrier impact. Holding W alone keeps the car driving straight.
+- Fixed inverted guardrail response: after a barrier hit the car now deflects away from the wall instead of being rotated further into it (which made A/D feel unresponsive near walls).
+- Scraping along a barrier no longer rotates the car; it only scrubs speed.
+- Keyboard steering ramps in/out smoothly; releasing A/D stops the rotation (the heading stays where it was).
 - No steering yaw at standstill (the car no longer rotates in place while stopped).
 - Drift slip angle is smoothed so pressing Space no longer jerks the travel direction sideways.
-- Mild outward push in corners keeps curves requiring a little steering input.
 - Chase camera follows the travel direction so drifts no longer swing the whole view.
 
 ## 2.2.0 — Input System & Engine Optimization
