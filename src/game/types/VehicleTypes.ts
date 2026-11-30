@@ -17,3 +17,12 @@ export interface VehicleBasePerformance {
   readonly offRoadSpeedLoss: number; readonly driftSpeedLoss: number; readonly driftChargeRate: number;
 }
 export interface VehiclePerformance extends VehicleBasePerformance { readonly grip: number; readonly special: string; }
+
+/** Independent longitudinal, steering, drift and boost controls for one simulation step. */
+export interface VehicleInput {
+  readonly throttle: boolean;
+  readonly brake: boolean;
+  readonly steering: -1 | 0 | 1;
+  readonly drift: boolean;
+  readonly nitro: boolean;
+}

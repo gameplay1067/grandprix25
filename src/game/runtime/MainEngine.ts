@@ -3,6 +3,7 @@ import type * as ThreeTypes from 'three';
 import { GAME_CONFIG } from '../core/GameConfig.js';
 import { FixedTimestepLoop } from '../core/GameLoop.js';
 import { InputManager } from '../input/InputManager.js';
+import { resolveVehicleInput } from '../vehicles/VehicleController.js';
 import { getGameElement } from '../types/GameDom.js';
 import { clamp, lerp, smoothStep01 } from '../utils/math.js';
 import { getRendererPixelRatio } from '../rendering/Renderer.js';
@@ -1009,7 +1010,6 @@ let playerFinished=false,playerFinishTime=null,playerFinishWait=0;
 const PHYSICS_FIXED_DT=GAME_CONFIG.fixedDeltaSeconds,MAX_PHYSICS_STEPS=GAME_CONFIG.maxCatchUpSteps;
 const physicsLoop=new FixedTimestepLoop(PHYSICS_FIXED_DT,MAX_PHYSICS_STEPS);
 const inputManager=new InputManager();
-const keyState=inputManager.state;
 function updateSpeedDisplay(){const text=speedKmhText(speed);$('speedNum').textContent=text;$('topSpeed').textContent=text;}
 let engineCtx=null,engineOsc=null,engineGain=null,engineFilter=null,sfxBus=null;
 let soundEnabled=localStorage.getItem('ur_sound_enabled')!=='false';
@@ -1070,6 +1070,7 @@ function gridLaneForColumn(col){return [-5.8,0,5.8][col]}
 function setAICarPose(rival,dt=0){const f=trackFrameAt(rival.distance);const pos=f.p.clone().addScaledVector(f.right,rival.laneOffset);pos.y=f.p.y+.16;rival.root.position.copy(pos);const yaw=Math.atan2(-f.tangent.x,-f.tangent.z);rival.root.rotation.set(0,yaw+rival.driftAngle,rival.drifting?-.045*Math.sign(rival.driftAngle||1):0);for(const w of rival.wheelPivots){w.pivot.rotation.y=w.front?-(rival.targetLane-rival.laneOffset)*.025:0;w.tire.rotation.x-=rival.speed*dt/.48}}
 function setupGrid(){const playerSlot=13;const rowSpacing=12.2;const playerRow=Math.floor(playerSlot/3);raceStartDistance=-playerRow*rowSpacing;distanceAlong=raceStartDistance;playerPreviousDistance=distanceAlong;laneOffset=gridLaneForColumn(playerSlot%3);playerPreviousLaneOffset=laneOffset;vehicleYaw=trackYawAt(distanceAlong);for(let i=0;i<24;i++){let slot=i;if(slot>=playerSlot)slot++;const row=Math.floor(slot/3),col=slot%3;const rival=aiCars[i];rival.startDistance=-row*rowSpacing;rival.distance=rival.startDistance;rival.previousDistance=rival.distance;rival.previousLaneOffset=rival.laneOffset;rival.baseLane=gridLaneForColumn(col);rival.targetLane=rival.baseLane;rival.laneOffset=clamp(rival.baseLane,-roadLaneLimit(rival.style),roadLaneLimit(rival.style));rival.speed=0;rival.nitro=.22+(i%5)*.09;rival.nitroTimer=0;rival.drifting=false;rival.wasDrifting=false;rival.driftExitTimer=0;rival.barrierHitCooldown=0;rival.specialTimer=0;rival.specialCooldown=0;rival.cruiseTimer=0;rival.launchTimer=rival.special==='street-falcon'?3:0;rival.driftAngle=0;rival.overtakeCooldown=0;rival.finished=false;rival.finishTime=null;rival.bestLapTime=null;rival.progress=0;rival.root.visible=true;setAICarPose(rival,0)} }
 function beginRace(mode='timeattack',reuseGrandPrixRoute=false){
+  inputManager.clear();
   gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
   if(gameMode==='grandprix'){
     gpRunId=`gp-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
@@ -1155,8 +1156,8 @@ function finishRace(){
   if(gameMode==='timeattack'&&taReward?.bonusTriggered){rewardPanel.classList.add('bonus-pop');playSfx('coin');triggerFlash();}
   $('finishScreen').style.display='flex';$('speedFx').className='speed-fx';
 }
-function goToMenu(){gameState='menu';updateAudio();gameMode='timeattack';aiFleet.visible=false;raceStartDistance=0;distanceAlong=0;speed=0;updateSpeedDisplay();laneOffset=0;vehicleYaw=trackYawAt(0);elapsed=0;document.querySelector('.top-right .track-type').textContent=`${selectedTrack.environment.toUpperCase()} · ${selectedTrack.type.toUpperCase()}`;$('menuScreen').style.display='flex';$('grandPrixScreen').style.display='none';$('hud').style.display='none';$('countdown').style.display='none';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('soundBtn').style.display='none';$('speedFx').className='speed-fx';$('lapProgressFill').style.width='0%';}
-function pauseRace(){if(gameState==='racing'){gameState='paused';updateAudio();$('pauseScreen').style.display='flex';}else if(gameState==='paused'){gameState='racing';updateAudio();$('pauseScreen').style.display='none';}}
+function goToMenu(){inputManager.clear();gameState='menu';updateAudio();gameMode='timeattack';aiFleet.visible=false;raceStartDistance=0;distanceAlong=0;speed=0;updateSpeedDisplay();laneOffset=0;vehicleYaw=trackYawAt(0);elapsed=0;document.querySelector('.top-right .track-type').textContent=`${selectedTrack.environment.toUpperCase()} · ${selectedTrack.type.toUpperCase()}`;$('menuScreen').style.display='flex';$('grandPrixScreen').style.display='none';$('hud').style.display='none';$('countdown').style.display='none';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('soundBtn').style.display='none';$('speedFx').className='speed-fx';$('lapProgressFill').style.width='0%';}
+function pauseRace(){if(gameState==='racing'){inputManager.clear();physicsLoop.reset();gameState='paused';updateAudio();$('pauseScreen').style.display='flex';}else if(gameState==='paused'){inputManager.clear();physicsLoop.reset();gameState='racing';updateAudio();$('pauseScreen').style.display='none';}}
 
 $('garageBtn').addEventListener('click',openGarage);
 $('trackBtn').addEventListener('click',openTrackSelection);
@@ -1212,13 +1213,14 @@ const cameraPos=new THREE.Vector3(),lookPos=new THREE.Vector3(),targetQuat=new T
 function updateCar(dt){
   const perf=performanceFor(selectedCar);
   const previousDistance=distanceAlong;playerPreviousDistance=previousDistance;playerPreviousLaneOffset=laneOffset;
-  const steer=(keyState.right?1:0)-(keyState.left?1:0),throttle=keyState.accelerate,brake=keyState.brake;
+  const controls=resolveVehicleInput(inputManager.state);
+  const steer=controls.steering,throttle=controls.throttle,brake=controls.brake;
   const steerStrength=clamp((Math.abs(steer)-.12)/.88,0,1);
   const speedQuality=clamp((speed-14)/42,.25,1);
   // A clean, sustained drift gains 15–20% more charge than v1.6.0;
   // input and minimum speed gates still prevent passive/idle charging.
   const driftQuality=steerStrength*(.90+.10*speedQuality);
-  const wantsDrift=!!keyState.drift&&Math.abs(steer)>.12&&speed>16&&driftQuality>.025;
+  const wantsDrift=controls.drift&&Math.abs(steer)>.12&&speed>16&&driftQuality>.025;
   drifting=wantsDrift;
   if(drifting&&!wasDriftingAudio)playSfx('driftOn');if(!drifting&&wasDriftingAudio)playSfx('driftOff');wasDriftingAudio=drifting;
   const ability=playerSpecial(selectedCar);playerAbilityName='';
@@ -1245,7 +1247,7 @@ function updateCar(dt){
   if(ability==='turbo-lynx'&&throttle&&Math.abs(steer)<.2&&cornerSkill>.97&&speed>40){playerCruiseTimer+=dt;if(playerCruiseTimer>=4.2&&playerSpecialCooldown<=0){playerSpecialTimer=2.8;playerSpecialCooldown=15;playerCruiseTimer=0;playSfx('nitro');}}else playerCruiseTimer=Math.max(0,playerCruiseTimer-dt*1.8);
   if(playerSpecialTimer>0){playerSpecialTimer=Math.max(0,playerSpecialTimer-dt);if(ability==='turbo-lynx'){speed+=playerBaseAcceleration*.08*dt;maxSpeed*=1.02;playerAbilityName='TURBO LYNX · BOOST';}}
   playerSpecialCooldown=Math.max(0,playerSpecialCooldown-dt);
-  const usingNitro=!!keyState.nitro&&nitro>.005;
+  const usingNitro=controls.nitro&&nitro>.005;
   if(usingNitro&&!wasUsingNitroAudio){playSfx('nitro');triggerFlash();triggerShake()}wasUsingNitroAudio=usingNitro;
   const nitroState=updateNitroConsumption({amount:nitro,boostTimer},usingNitro,abilityNitroDrain,dt);nitro=nitroState.amount;boostTimer=nitroState.boostTimer;
   if(boostTimer>0){maxSpeed*=abilityNitroPower;speed+=abilityNitroAccel*traction.longitudinalGrip*dt;}
@@ -1448,20 +1450,24 @@ function updateAICars(dt){
 }
 function updateIdle(dt){const f=trackFrameAt(distanceAlong);const pos=f.p.clone().addScaledVector(f.right,laneOffset);pos.y=f.p.y+.16;const yaw=trackYawAt(distanceAlong);vehicleYaw=yaw;car.position.lerp(pos,1-Math.exp(-2*dt));car.rotation.y=yaw;const cp=pos.clone().addScaledVector(f.tangent,-18);cp.y+=8;camera.position.lerp(cp,1-Math.exp(-1.6*dt));const lp=pos.clone().addScaledVector(f.tangent,22);lp.y+=1.5;camera.lookAt(lp);for(const item of smokePool){item.life=0;item.mesh.visible=false}if(gameMode==='grandprix'){for(const rival of aiCars)if(!rival.finished)setAICarPose(rival,0)}}
 
-let last=performance.now(),perfFrames=0,perfLast=last,slowFpsWindows=0,stableFpsWindows=0,autoQualityReduced=false;
-function updatePerformanceOverlay(now){
-  perfFrames++;
+let last=performance.now(),perfFrames=0,perfLast=last,frameTimeTotalMs=0,frameTimeMaxMs=0,slowFpsWindows=0,stableFpsWindows=0,autoQualityReduced=false;
+function updatePerformanceOverlay(now,frameMs){
+  perfFrames++;frameTimeTotalMs+=frameMs;frameTimeMaxMs=Math.max(frameTimeMaxMs,frameMs);
   if(now-perfLast<1000)return;
-  const fps=perfFrames*1000/(now-perfLast);perfFrames=0;perfLast=now;
+  const fps=perfFrames*1000/(now-perfLast);
+  const averageFrameMs=frameTimeTotalMs/Math.max(1,perfFrames);
+  const maximumFrameMs=frameTimeMaxMs;
+  perfFrames=0;frameTimeTotalMs=0;frameTimeMaxMs=0;perfLast=now;
   if(fps<38){slowFpsWindows++;stableFpsWindows=0}else if(fps>54){stableFpsWindows++;slowFpsWindows=0}else{slowFpsWindows=0;stableFpsWindows=0}
   if(slowFpsWindows>=3&&!autoQualityReduced&&graphicsQuality!=='low'){
     autoQualityReduced=true;renderer.setPixelRatio(Math.min(devicePixelRatio||1,1));renderer.shadowMap.enabled=false;
   }else if(stableFpsWindows>=7&&autoQualityReduced){autoQualityReduced=false;applyGraphicsQuality()}
-  const badge=$('perfOverlay');if(badge&&badge.style.display!=='none')badge.textContent=`FPS ${Math.round(fps)} · DRAW ${renderer.info.render.calls} · TRI ${renderer.info.render.triangles.toLocaleString()} · ${autoQualityReduced?'AUTO LOW':'QUALITY '+graphicsQuality.toUpperCase()}`;
+  const badge=$('perfOverlay');if(badge&&badge.style.display!=='none')badge.textContent=`FPS ${Math.round(fps)} · FT ${averageFrameMs.toFixed(1)}/${maximumFrameMs.toFixed(1)}ms · DRAW ${renderer.info.render.calls} · TRI ${renderer.info.render.triangles.toLocaleString()} · ${autoQualityReduced?'AUTO LOW':'QUALITY '+graphicsQuality.toUpperCase()}`;
 }
 function animate(now){
   requestAnimationFrame(animate);
-  const frameDt=clamp((now-last)/1000,0,.10);last=now;
+  const rawFrameMs=Math.max(0,now-last);
+  const frameDt=clamp(rawFrameMs/1000,0,.10);last=now;
   if(gameState==='countdown'){
     countdownElapsed+=frameDt;const n=3-Math.floor(countdownElapsed);
     if(n>0){$('countdown').textContent=String(n);if(n!==lastCountdownCue){playSfx('count');lastCountdownCue=n}}
@@ -1486,7 +1492,7 @@ function animate(now){
   updateStageVisualBlend(frameDt);
   if(toastTimer>0){toastTimer-=frameDt;if(toastTimer<=0)$('toast').classList.remove('show')}
   renderer.render(scene,camera);
-  updatePerformanceOverlay(now);
+  updatePerformanceOverlay(now,rawFrameMs);
 }
 requestAnimationFrame(animate);
 
@@ -1494,9 +1500,9 @@ window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camer
 
 // Initial placement and camera framing.
 const initial=trackFrameAt(0);vehicleYaw=trackYawAt(0);aiFleet.visible=false;car.position.copy(initial.p);car.position.y=initial.p.y+.16;camera.position.set(initial.p.x-initial.tangent.x*18,initial.p.y+8,initial.p.z-initial.tangent.z*18);camera.lookAt(initial.p.x,initial.p.y+1.5,initial.p.z);
-const startupChecks={version:'2.1.0',driftBodyYaw:typeof driftBodyAngleTarget==='function'&&Math.abs(driftBodyAngleTarget(1,true,1,1))>=.34&&Math.abs(driftBodyAngleTarget(-1,true,1,1))>=.34,ghostMode:typeof setAIVehicleMode==='function'&&typeof setAIGhostVisuals==='function'&&!!$('aiVehicleModeSelect'),rankRewards:GP_POSITION_REWARDS.length===10&&GP_POSITION_REWARDS[0]===180&&GP_POSITION_REWARDS[9]===100,impactScaledGuardrail:true,actualSpeedHud:typeof updateSpeedDisplay==='function'&&typeof speedKmhText==='function',tracks:TRACKS.length===20,cars:CAR_DATA.length===20,originalFreeCarsPreserved:FREE_VEHICLE_IDS.length===10&&FREE_VEHICLE_IDS.every(id=>CAR_DATA.some(c=>c.id===id)&&!CAR_DATA.find(c=>c.id===id).price),aiOpponents:aiCars.length===24,aiVariationsFinite:aiCars.every(r=>Number.isFinite(r.variation)&&r.variation>=.975&&r.variation<=1.023),allThemes:TRACKS.every(t=>!!TRACK_THEMES[t.theme]),carProfiles:CAR_DATA.every(c=>!!CAR_PROFILES[c.id]),distinctAiModels:new Set(aiCars.map(r=>r.modelSignature)).size===24,playerPerformance:BASE_PERFORMANCE.maxSpeed===100&&BASE_PERFORMANCE.acceleration===33.5,driftCharge:BASE_PERFORMANCE.driftChargeRate===.173,economyMigration:economy.schema===3&&economy.ownedVehicleIds.length>=10&&CAR_DATA.some(c=>c.id===economy.equippedVehicleId),newVehiclePricing:CAR_DATA.slice(10).length===10&&CAR_DATA.slice(10).every(c=>c.price>0&&c.price<=2000&&!!c.specialAbility),allVehiclesPricedUniquely:new Set(CAR_DATA.slice(10).map(c=>c.price)).size===10,economyRewardProtection:typeof purchaseVehicle==='function'&&typeof gpRunReward==='function'&&typeof timeAttackReward==='function'&&!('dailyRewardedRuns' in economy)&&GP_ROUND_REWARDS.length===10,physics:typeof cornerTractionState==='function'&&typeof resolveRacerCollision==='function'&&typeof sweptPlanarContact==='function'&&typeof resolveRoadEdgeContact==='function'&&PHYSICS_FIXED_DT===1/120,grandPrixClassification:typeof recordGrandPrixClassification==='function'&&typeof getCareerClassification==='function',trackLength:trackLength>=5200&&trackLength<=5600};
-window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:'2.1.0',startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null}});
-console.info('ULTIMATE RACING 2.1.0 ready. QA:',startupChecks,'Tracks:',TRACKS.length,'Selected track:',selectedTrack.name,'Cars:',CAR_DATA.length,'AI opponents:',24,'Player baseline:',BASE_PERFORMANCE,'Track length:',Math.round(trackLength),'m');
+const startupChecks={version:'2.2.0',vehicleInputController:typeof resolveVehicleInput==='function',inputManagerReady:inputManager.pressedKeyCount===0&&Object.values(inputManager.state).every(value=>value===false),driftBodyYaw:typeof driftBodyAngleTarget==='function'&&Math.abs(driftBodyAngleTarget(1,true,1,1))>=.34&&Math.abs(driftBodyAngleTarget(-1,true,1,1))>=.34,ghostMode:typeof setAIVehicleMode==='function'&&typeof setAIGhostVisuals==='function'&&!!$('aiVehicleModeSelect'),rankRewards:GP_POSITION_REWARDS.length===10&&GP_POSITION_REWARDS[0]===180&&GP_POSITION_REWARDS[9]===100,impactScaledGuardrail:true,actualSpeedHud:typeof updateSpeedDisplay==='function'&&typeof speedKmhText==='function',tracks:TRACKS.length===20,cars:CAR_DATA.length===20,originalFreeCarsPreserved:FREE_VEHICLE_IDS.length===10&&FREE_VEHICLE_IDS.every(id=>CAR_DATA.some(c=>c.id===id)&&!CAR_DATA.find(c=>c.id===id).price),aiOpponents:aiCars.length===24,aiVariationsFinite:aiCars.every(r=>Number.isFinite(r.variation)&&r.variation>=.975&&r.variation<=1.023),allThemes:TRACKS.every(t=>!!TRACK_THEMES[t.theme]),carProfiles:CAR_DATA.every(c=>!!CAR_PROFILES[c.id]),distinctAiModels:new Set(aiCars.map(r=>r.modelSignature)).size===24,playerPerformance:BASE_PERFORMANCE.maxSpeed===100&&BASE_PERFORMANCE.acceleration===33.5,driftCharge:BASE_PERFORMANCE.driftChargeRate===.173,economyMigration:economy.schema===3&&economy.ownedVehicleIds.length>=10&&CAR_DATA.some(c=>c.id===economy.equippedVehicleId),newVehiclePricing:CAR_DATA.slice(10).length===10&&CAR_DATA.slice(10).every(c=>c.price>0&&c.price<=2000&&!!c.specialAbility),allVehiclesPricedUniquely:new Set(CAR_DATA.slice(10).map(c=>c.price)).size===10,economyRewardProtection:typeof purchaseVehicle==='function'&&typeof gpRunReward==='function'&&typeof timeAttackReward==='function'&&!('dailyRewardedRuns' in economy)&&GP_ROUND_REWARDS.length===10,physics:typeof cornerTractionState==='function'&&typeof resolveRacerCollision==='function'&&typeof sweptPlanarContact==='function'&&typeof resolveRoadEdgeContact==='function'&&PHYSICS_FIXED_DT===1/120,grandPrixClassification:typeof recordGrandPrixClassification==='function'&&typeof getCareerClassification==='function',trackLength:trackLength>=5200&&trackLength<=5600};
+window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:'2.2.0',startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null}});
+console.info('ULTIMATE RACING 2.2.0 ready. QA:',startupChecks,'Tracks:',TRACKS.length,'Selected track:',selectedTrack.name,'Cars:',CAR_DATA.length,'AI opponents:',24,'Player baseline:',BASE_PERFORMANCE,'Track length:',Math.round(trackLength),'m');
 window.__UR_MAIN_READY__=true;
 window.__UR_FALLBACK_ACTIVE__=false;
 

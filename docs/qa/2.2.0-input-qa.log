@@ -1,0 +1,25 @@
+PASS W only accelerates
+PASS A only steers left
+PASS D only steers right
+PASS S only brakes
+PASS W+A keeps throttle and left steering independent
+PASS W+D keeps throttle and right steering independent
+PASS S+A keeps braking and left steering independent
+PASS S+D keeps braking and right steering independent
+PASS W+A+D keeps throttle and neutralizes opposed steering
+PASS W+S neutralizes opposed longitudinal inputs
+PASS A+D neutralizes opposed steering inputs
+PASS W+D works regardless of keydown order
+PASS bound control keys prevent browser defaults while focused on the game
+PASS releasing W while D remains held preserves right steering
+PASS releasing D while W remains held preserves acceleration
+PASS key repeat does not duplicate physical keys or one-shot shortcuts
+PASS window blur clears all held keys and notifies once
+PASS editable UI controls do not steal gameplay input
+PASS custom key bindings are read dynamically and support physical key codes
+PASS drift and nitro remain independent from steering and throttle axes
+PASS attach is idempotent and dispose removes listeners
+PASS fixed timestep runs two physics steps for a 60Hz frame
+PASS fixed timestep bounds catch-up work after a long frame
+
+23/23 input/engine tests passed.

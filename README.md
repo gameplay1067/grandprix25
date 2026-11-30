@@ -1,10 +1,21 @@
-# ULTIMATE RACING 2.1.0 — TypeScript Migration
+# ULTIMATE RACING 2.2.0 — Input System & Engine Optimization
 
 **기반:** ULTIMATE RACING 2.0.1 업로드 원본  
-**목표 버전:** 2.1.0  
-**상태:** 단계적 TypeScript 포팅본 (실제 3D 브라우저 실행 및 패키지 빌드 검증은 미완료)
+**목표 버전:** 2.2.0  
+**상태:** 2.1.0 TypeScript 기반 위에 다중 키 입력과 차량 입력 변환을 개선한 업데이트 (실제 브라우저 키보드 및 FPS 실측은 미완료)
 
-## 2.1.0 핵심 변경
+## 2.2.0 핵심 변경
+
+- `InputManager`를 물리 키 코드별 `Set` 기반 상태 관리로 변경해 여러 키를 독립적으로 추적.
+- `keydown` / `keyup`을 캡처 단계에서 처리하고, 키 반복 이벤트 중복 단축키 실행을 방지.
+- `blur`, `focus`, `visibilitychange`에서 입력 상태를 초기화하고 포커스 복귀 시에도 잔류 입력 제거.
+- 사용자 키 바인딩과 `event.code` 물리 키 코드를 함께 지원.
+- `VehicleController.resolveVehicleInput()`을 추가해 throttle, brake, steering, drift, nitro를 독립 축으로 변환. 대각 입력을 벡터 정규화하지 않으며 W+S 및 A+D는 중립 처리.
+- 레이스 시작, 메뉴 복귀, 일시정지/재개 시 입력과 고정 물리 루프를 초기화.
+- F3 성능 오버레이에 평균/최대 프레임 시간을 추가.
+- `npm run qa:input`에 W/A/S/D 단독, 동시 입력, 키 해제, key repeat, 사용자 바인딩, 포커스 상실 및 Drift/Nitro 동시 입력 테스트 추가.
+
+## 2.1.0 기반 구조 변경
 
 - 게임 소스 진입점을 `src/game/main.ts`로 이동하고 TypeScript 컴파일 결과를 `public/game/`에 생성하도록 분리.
 - 기존 3D 엔진과 Canvas 호환 엔진의 기능 코드를 `src/game/**/*.ts`로 이전. 기존 트랙, 차량, AI 구성 및 게임 UI 콘텐츠는 유지.
@@ -42,6 +53,7 @@ npm run qa
 - `npm run typecheck`: Next.js/React, 게임 모듈, Electron 코드 타입 검사.
 - `npm run qa:migration`: 버전, 콘텐츠 수, 모듈 구성, 보안 설정 및 배포 설정을 검사.
 - `npm run qa:runtime`: 컴파일된 브라우저 모듈의 JavaScript 구문, 로컬 import 경로, 외부 CSS/JS 진입점을 검사.
+- `npm run qa:input`: 실제 InputManager/VehicleController TypeScript를 메모리에서 컴파일해 키 조합과 해제 동작을 자동 검사.
 
 ## 정적 사이트 빌드 및 미리보기
 
@@ -52,11 +64,7 @@ npm start
 
 `npm run build:web`은 게임 TypeScript 모듈을 `public/game/`에 컴파일한 다음 Next.js를 빌드해. Vercel 배포에서는 Vercel이 제공하는 `VERCEL=1` 환경 변수를 감지해 일반 Next.js 빌드(`.next/`)를 생성하고, 로컬/Electron 빌드에서는 정적 export(`out/`)를 생성해. `npm start`는 로컬 정적 export의 `out/`을 미리보기해.
 
-<<<<<<< Updated upstream
-Vercel에서는 Framework Preset을 `Next.js`, Build Command를 `npm run build:web`로 사용하고 Output Directory override는 비활성화해. `vercel.json`에 `outputDirectory`를 지정하지 않으면 Vercel이 Next.js 빌드 결과를 자동 감지해. Netlify처럼 정적 파일을 직접 배포하는 호스트에서는 `npm run build:web` 실행 후 `out`을 배포 디렉터리로 사용해.
-=======
 Vercel에서는 Framework Preset을 `Next.js`, Build Command를 `npm run build:web`로 사용하고 Output Directory override는 비활성화해. `vercel.json`에도 `outputDirectory`를 지정하지 않아야 해. Netlify처럼 정적 파일을 직접 배포하는 호스트에서는 Vercel 환경 변수가 설정되지 않으므로 `npm run build:web` 실행 후 `out`을 배포 디렉터리로 사용해.
->>>>>>> Stashed changes
 
 ## Windows Electron 빌드
 
