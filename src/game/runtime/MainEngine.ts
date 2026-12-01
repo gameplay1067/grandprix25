@@ -1001,6 +1001,17 @@ function addSkid(){const f=trackFrameAt(distanceAlong);for(const side of [-1,1])
 
 let steerInput=0,playerDriftSlip=0;
 const STEER_RISE_RATE=6.5,STEER_RETURN_RATE=9,STEER_FULL_AUTHORITY_SPEED=9,WALL_SCRUB_DECEL=40;
+// 2.2.1 handling tuning. STEERING_STRENGTH scales normal (non-drift) steering authority only (2.2.0: 1.00).
+const STEERING_STRENGTH=1.05;
+// 2.2.1 camera tuning. The chase camera absorbs this share of every collision-induced heading/lateral jump
+// (2.2.0: 0 → camera followed 100% instantly), then eases back. Physics is not changed.
+const CAMERA_IMPACT_DAMPING=.20,CAMERA_IMPACT_RECOVERY=.16,CAMERA_IMPACT_MAX_YAW=.09,CAMERA_IMPACT_MAX_LATERAL=.35;
+let cameraImpactYaw=0,cameraImpactLateral=0;
+function registerCameraImpact(yawJump: number,lateralJump: number): void{
+  // Offsets are capped so repeated hits cannot accumulate into a larger camera swing.
+  cameraImpactYaw=clamp(cameraImpactYaw-yawJump*CAMERA_IMPACT_DAMPING,-CAMERA_IMPACT_MAX_YAW,CAMERA_IMPACT_MAX_YAW);
+  cameraImpactLateral=clamp(cameraImpactLateral-lateralJump*CAMERA_IMPACT_DAMPING,-CAMERA_IMPACT_MAX_LATERAL,CAMERA_IMPACT_MAX_LATERAL);
+}
 function approachValue(current: number,target: number,maxDelta: number): number{return current<target?Math.min(target,current+maxDelta):Math.max(target,current-maxDelta)}
 let distanceAlong=0,speed=0,laneOffset=0,vehicleYaw=0,vehicleYawRate=0,driftAngle=0,nitro=.35,boostTimer=0,driftTime=0,drifting=false,driftQualityTime=0,driftQualityElapsed=0,playerPreviousDistance=0,playerPreviousLaneOffset=0;
 let elapsed=0,bestTime=Number(localStorage.getItem(trackBestKey())||(selectedTrackIndex===0?localStorage.getItem('ur_neon_best'):'0')||0),gameState='menu',countdownElapsed=0,finishTime=0,cameraMode=0,toastTimer=0;
@@ -1068,13 +1079,13 @@ if($('garageGrid'))renderGarageSelection();
 function cornerFactorAt(distance){const t=(((distance%trackLength)+trackLength)%trackLength)/trackLength;const ahead=trackCurve.getTangentAt((t+34/trackLength)%1).normalize();const behind=trackCurve.getTangentAt((t-34/trackLength+1)%1).normalize();const angle=Math.acos(clamp(ahead.dot(behind),-1,1));return clamp(1-angle*1.35,.70,1)}
 function getCornerFactor(){return cornerFactorAt(distanceAlong)}
 function shortestTrackDelta(a,b){const d=b-a;if(gameMode==='grandprix')return d;return ((d+trackLength/2)%trackLength+trackLength)%trackLength-trackLength/2}
-function resetCar(full=false){if(full){distanceAlong=raceStartDistance;speed=0;elapsed=0;nitro=.35}else{speed*=.55}laneOffset=0;vehicleYaw=trackYawAt(distanceAlong);vehicleYawRate=0;steerInput=0;playerDriftSlip=0;driftAngle=0;drifting=false;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;boostTimer=0;barrierHitCooldown=0;showToast('차량 위치를 복구했어')}
+function resetCar(full=false){if(full){distanceAlong=raceStartDistance;speed=0;elapsed=0;nitro=.35}else{speed*=.55}laneOffset=0;vehicleYaw=trackYawAt(distanceAlong);vehicleYawRate=0;steerInput=0;playerDriftSlip=0;cameraImpactYaw=0;cameraImpactLateral=0;driftAngle=0;drifting=false;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;boostTimer=0;barrierHitCooldown=0;showToast('차량 위치를 복구했어')}
 function gridLaneForColumn(col){return [-5.8,0,5.8][col]}
 function setAICarPose(rival,dt=0){const f=trackFrameAt(rival.distance);const pos=f.p.clone().addScaledVector(f.right,rival.laneOffset);pos.y=f.p.y+.16;rival.root.position.copy(pos);const yaw=Math.atan2(-f.tangent.x,-f.tangent.z);rival.root.rotation.set(0,yaw+rival.driftAngle,rival.drifting?-.045*Math.sign(rival.driftAngle||1):0);for(const w of rival.wheelPivots){w.pivot.rotation.y=w.front?-(rival.targetLane-rival.laneOffset)*.025:0;w.tire.rotation.x-=rival.speed*dt/.48}}
 function setupGrid(){const playerSlot=13;const rowSpacing=12.2;const playerRow=Math.floor(playerSlot/3);raceStartDistance=-playerRow*rowSpacing;distanceAlong=raceStartDistance;playerPreviousDistance=distanceAlong;laneOffset=gridLaneForColumn(playerSlot%3);playerPreviousLaneOffset=laneOffset;vehicleYaw=trackYawAt(distanceAlong);for(let i=0;i<24;i++){let slot=i;if(slot>=playerSlot)slot++;const row=Math.floor(slot/3),col=slot%3;const rival=aiCars[i];rival.startDistance=-row*rowSpacing;rival.distance=rival.startDistance;rival.previousDistance=rival.distance;rival.previousLaneOffset=rival.laneOffset;rival.baseLane=gridLaneForColumn(col);rival.targetLane=rival.baseLane;rival.laneOffset=clamp(rival.baseLane,-roadLaneLimit(rival.style),roadLaneLimit(rival.style));rival.speed=0;rival.nitro=.22+(i%5)*.09;rival.nitroTimer=0;rival.drifting=false;rival.wasDrifting=false;rival.driftExitTimer=0;rival.barrierHitCooldown=0;rival.specialTimer=0;rival.specialCooldown=0;rival.cruiseTimer=0;rival.launchTimer=rival.special==='street-falcon'?3:0;rival.driftAngle=0;rival.overtakeCooldown=0;rival.finished=false;rival.finishTime=null;rival.bestLapTime=null;rival.progress=0;rival.root.visible=true;setAICarPose(rival,0)} }
 function beginRace(mode='timeattack',reuseGrandPrixRoute=false){
   inputManager.clear();
-  gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;steerInput=0;playerDriftSlip=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
+  gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;steerInput=0;playerDriftSlip=0;cameraImpactYaw=0;cameraImpactLateral=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
   if(gameMode==='grandprix'){
     gpRunId=`gp-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
     const requested=clamp(Number($('gpTrackCount')?.value||5),2,20);
@@ -1212,7 +1223,7 @@ inputManager.attach({
   onFocusLost:()=>{if(gameState==='racing')pauseRace()},
 });
 
-const cameraPos=new THREE.Vector3(),lookPos=new THREE.Vector3(),targetQuat=new THREE.Quaternion();
+const cameraPos=new THREE.Vector3(),lookPos=new THREE.Vector3(),cameraFocus=new THREE.Vector3(),targetQuat=new THREE.Quaternion();
 function updateCar(dt){
   const perf=performanceFor(selectedCar);
   const previousDistance=distanceAlong;playerPreviousDistance=previousDistance;playerPreviousLaneOffset=laneOffset;
@@ -1268,7 +1279,7 @@ function updateCar(dt){
   const handlingRatio=perf.handling*abilityHandling/BASE_PERFORMANCE.handling;
   // No yaw authority at standstill: the car can no longer spin in place.
   const steeringSpeedGate=clamp(speed/STEER_FULL_AUTHORITY_SPEED,0,1);
-  const steeringAuthority=(.075+speed*.0038)*handlingRatio*(drifting?1.50:1)*steeringSpeedGate;
+  const steeringAuthority=(.075+speed*.0038)*handlingRatio*(drifting?1.50:STEERING_STRENGTH)*steeringSpeedGate;
   // Releasing A/D stops the rotation; the heading stays where the player left it.
   const targetYawRate=-steerInput*steeringAuthority;
   const yawResponse=1-Math.exp(-dt/(drifting?.20:.12));
@@ -1302,12 +1313,15 @@ function updateCar(dt){
     const side=edgeContact.hit?edgeContact.side:pressedSide;
     const intoWall=Math.max(0,-side*headingOffset);
     if(edgeContact.hit){
+      const yawBeforeImpact=vehicleYaw;
       headingOffset+=side*(intoWall*(.55+edgeContact.strength*.30)+.012+edgeContact.strength*.045);
       vehicleYawRate=side*(.10+edgeContact.strength*.30+edgeContact.rebound*.010);
       speed=Math.max(0,speed-edgeContact.speedLoss);playSfx('rail');
       // Only an actual barrier impact deflects the heading; A/D is otherwise the sole steering source.
       vehicleYaw=wrapAngle(roadYaw+headingOffset);
       bodyYaw=playerBodyYaw(vehicleYaw,driftAngle);
+      // Instant heading jump plus the rotation the yaw kick will add while it settles.
+      registerCameraImpact(wrapAngle(vehicleYaw-yawBeforeImpact)+vehicleYawRate*(drifting?.20:.12),0);
     }else{
       // Scraping along the barrier: no automatic rotation, just tyre/wall scrub.
       speed=Math.max(0,speed-WALL_SCRUB_DECEL*Math.sin(Math.min(intoWall,Math.PI/2))*dt);
@@ -1341,10 +1355,12 @@ function updateCar(dt){
   for(const item of smokePool){if(item.life>0){item.life-=dt;item.mesh.position.y+=dt*1.8;item.mesh.scale.multiplyScalar(1+dt*.38);item.mesh.material.opacity=Math.max(0,item.life/1.15*.22);if(item.life<=0)item.mesh.visible=false}}
   const ratio=clamp(speed/performanceFor(selectedCar).maxSpeed,0,1);const cameraProfile=getCameraFollowProfile(cameraMode,ratio,activeFlame);camera.fov=lerp(camera.fov,cameraProfile.fieldOfView,1-Math.exp(-3*dt));camera.updateProjectionMatrix();
   // Camera follows the travel direction (plus a little body yaw) so drifts don't swing the whole view.
-  const cameraYaw=wrapAngle(vehicleYaw+playerDriftSlip+driftAngle*.35);
+  const impactRecovery=Math.exp(-dt/CAMERA_IMPACT_RECOVERY);cameraImpactYaw*=impactRecovery;cameraImpactLateral*=impactRecovery;
+  const cameraYaw=wrapAngle(vehicleYaw+playerDriftSlip+driftAngle*.35+cameraImpactYaw);
   const carForward=new THREE.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
-  cameraPos.copy(pos).addScaledVector(carForward,-cameraProfile.back);cameraPos.y+=cameraProfile.height;camera.position.lerp(cameraPos,1-Math.exp(-4.8*dt));
-  lookPos.copy(pos).addScaledVector(carForward,cameraProfile.lookAhead);lookPos.y+=1.5;camera.lookAt(lookPos);
+  cameraFocus.copy(pos).addScaledVector(f.right,cameraImpactLateral);
+  cameraPos.copy(cameraFocus).addScaledVector(carForward,-cameraProfile.back);cameraPos.y+=cameraProfile.height;camera.position.lerp(cameraPos,1-Math.exp(-4.8*dt));
+  lookPos.copy(cameraFocus).addScaledVector(carForward,cameraProfile.lookAhead);lookPos.y+=1.5;camera.lookAt(lookPos);
   updateAudio();
   updateSpeedDisplay();const lapProgress=Math.max(0,distanceAlong-raceStartDistance);const currentLap=gameMode==='grandprix'?gpStageIndex+1:1;const lapPct=Math.floor(clamp(lapProgress/(gameMode==='grandprix'?grandPrixStageTriggerDistance():trackLength),0,1)*100);$('progressPct').textContent=String(lapPct);$('lapCounter').textContent=gameMode==='grandprix'?`${currentLap} / ${gpRoute.length}`:'1 / 1';$('lapTime').textContent=fmtTime(elapsed);$('lapProgressFill').style.width=`${lapPct}%`;if(gameMode==='grandprix'){const standing=getStandings();const pos=standing.findIndex(r=>r.isPlayer)+1;$('positionText').textContent=String(pos).padStart(2,'0');}else{$('positionText').textContent='TA';}$('nitroFill').style.width=`${Math.round(nitro*100)}%`;$('nitroPercent').innerHTML=`N₂O&nbsp; ${Math.round(nitro*100)}%`;$('driveState').textContent=drifting?'DRIFTING':(usingNitro?'NITRO BOOST':'NORMAL DRIVE');const specialHud=$('specialStatus');if(specialHud)specialHud.textContent=playerAbilityName|| (ability==='turbo-lynx'?`CRUISE CHARGE ${Math.floor(playerCruiseTimer/4.2*100)}%`:ability?`SPECIAL · ${ability.toUpperCase()}`:'VEHICLE SYSTEM READY');$('driftBadge').classList.toggle('active',drifting);const fx=$('speedFx');if(fx){fx.classList.toggle('fast',effectsEnabled&&speed>50);fx.classList.toggle('boost',effectsEnabled&&activeFlame);fx.classList.toggle('drifting',effectsEnabled&&drifting);}
   drawMap();
@@ -1468,6 +1484,7 @@ function updateAICars(dt){
         setAICarPose(rival,0);
       }
     }
+    if(playerBody.laneOffset!==laneOffset)registerCameraImpact(0,playerBody.laneOffset-laneOffset);
     distanceAlong=playerBody.distance;playerPreviousDistance=playerBody.previousDistance;laneOffset=playerBody.laneOffset;speed=playerBody.speed;
     vehicleYawRate*=.92;
   }
@@ -1527,9 +1544,9 @@ window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camer
 
 // Initial placement and camera framing.
 const initial=trackFrameAt(0);vehicleYaw=trackYawAt(0);aiFleet.visible=false;car.position.copy(initial.p);car.position.y=initial.p.y+.16;camera.position.set(initial.p.x-initial.tangent.x*18,initial.p.y+8,initial.p.z-initial.tangent.z*18);camera.lookAt(initial.p.x,initial.p.y+1.5,initial.p.z);
-const startupChecks={version:'2.2.0',vehicleInputController:typeof resolveVehicleInput==='function',inputManagerReady:inputManager.pressedKeyCount===0&&Object.values(inputManager.state).every(value=>value===false),driftBodyYaw:typeof driftBodyAngleTarget==='function'&&Math.abs(driftBodyAngleTarget(1,true,1,1))>=.34&&Math.abs(driftBodyAngleTarget(-1,true,1,1))>=.34,ghostMode:typeof setAIVehicleMode==='function'&&typeof setAIGhostVisuals==='function'&&!!$('aiVehicleModeSelect'),rankRewards:GP_POSITION_REWARDS.length===10&&GP_POSITION_REWARDS[0]===180&&GP_POSITION_REWARDS[9]===100,impactScaledGuardrail:true,actualSpeedHud:typeof updateSpeedDisplay==='function'&&typeof speedKmhText==='function',tracks:TRACKS.length===20,cars:CAR_DATA.length===20,originalFreeCarsPreserved:FREE_VEHICLE_IDS.length===10&&FREE_VEHICLE_IDS.every(id=>CAR_DATA.some(c=>c.id===id)&&!CAR_DATA.find(c=>c.id===id).price),aiOpponents:aiCars.length===24,aiVariationsFinite:aiCars.every(r=>Number.isFinite(r.variation)&&r.variation>=.975&&r.variation<=1.023),allThemes:TRACKS.every(t=>!!TRACK_THEMES[t.theme]),carProfiles:CAR_DATA.every(c=>!!CAR_PROFILES[c.id]),distinctAiModels:new Set(aiCars.map(r=>r.modelSignature)).size===24,playerPerformance:BASE_PERFORMANCE.maxSpeed===100&&BASE_PERFORMANCE.acceleration===33.5,driftCharge:BASE_PERFORMANCE.driftChargeRate===.173,economyMigration:economy.schema===3&&economy.ownedVehicleIds.length>=10&&CAR_DATA.some(c=>c.id===economy.equippedVehicleId),newVehiclePricing:CAR_DATA.slice(10).length===10&&CAR_DATA.slice(10).every(c=>c.price>0&&c.price<=2000&&!!c.specialAbility),allVehiclesPricedUniquely:new Set(CAR_DATA.slice(10).map(c=>c.price)).size===10,economyRewardProtection:typeof purchaseVehicle==='function'&&typeof gpRunReward==='function'&&typeof timeAttackReward==='function'&&!('dailyRewardedRuns' in economy)&&GP_ROUND_REWARDS.length===10,physics:typeof cornerTractionState==='function'&&typeof resolveRacerCollision==='function'&&typeof sweptPlanarContact==='function'&&typeof resolveRoadEdgeContact==='function'&&PHYSICS_FIXED_DT===1/120,grandPrixClassification:typeof recordGrandPrixClassification==='function'&&typeof getCareerClassification==='function',trackLength:trackLength>=5200&&trackLength<=5600};
-window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:'2.2.0',startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null}});
-console.info('ULTIMATE RACING 2.2.0 ready. QA:',startupChecks,'Tracks:',TRACKS.length,'Selected track:',selectedTrack.name,'Cars:',CAR_DATA.length,'AI opponents:',24,'Player baseline:',BASE_PERFORMANCE,'Track length:',Math.round(trackLength),'m');
+const startupChecks={version:'2.2.1',vehicleInputController:typeof resolveVehicleInput==='function',inputManagerReady:inputManager.pressedKeyCount===0&&Object.values(inputManager.state).every(value=>value===false),driftBodyYaw:typeof driftBodyAngleTarget==='function'&&Math.abs(driftBodyAngleTarget(1,true,1,1))>=.34&&Math.abs(driftBodyAngleTarget(-1,true,1,1))>=.34,ghostMode:typeof setAIVehicleMode==='function'&&typeof setAIGhostVisuals==='function'&&!!$('aiVehicleModeSelect'),rankRewards:GP_POSITION_REWARDS.length===10&&GP_POSITION_REWARDS[0]===180&&GP_POSITION_REWARDS[9]===100,impactScaledGuardrail:true,actualSpeedHud:typeof updateSpeedDisplay==='function'&&typeof speedKmhText==='function',tracks:TRACKS.length===20,cars:CAR_DATA.length===20,originalFreeCarsPreserved:FREE_VEHICLE_IDS.length===10&&FREE_VEHICLE_IDS.every(id=>CAR_DATA.some(c=>c.id===id)&&!CAR_DATA.find(c=>c.id===id).price),aiOpponents:aiCars.length===24,aiVariationsFinite:aiCars.every(r=>Number.isFinite(r.variation)&&r.variation>=.975&&r.variation<=1.023),allThemes:TRACKS.every(t=>!!TRACK_THEMES[t.theme]),carProfiles:CAR_DATA.every(c=>!!CAR_PROFILES[c.id]),distinctAiModels:new Set(aiCars.map(r=>r.modelSignature)).size===24,playerPerformance:BASE_PERFORMANCE.maxSpeed===100&&BASE_PERFORMANCE.acceleration===33.5,driftCharge:BASE_PERFORMANCE.driftChargeRate===.173,economyMigration:economy.schema===3&&economy.ownedVehicleIds.length>=10&&CAR_DATA.some(c=>c.id===economy.equippedVehicleId),newVehiclePricing:CAR_DATA.slice(10).length===10&&CAR_DATA.slice(10).every(c=>c.price>0&&c.price<=2000&&!!c.specialAbility),allVehiclesPricedUniquely:new Set(CAR_DATA.slice(10).map(c=>c.price)).size===10,economyRewardProtection:typeof purchaseVehicle==='function'&&typeof gpRunReward==='function'&&typeof timeAttackReward==='function'&&!('dailyRewardedRuns' in economy)&&GP_ROUND_REWARDS.length===10,physics:typeof cornerTractionState==='function'&&typeof resolveRacerCollision==='function'&&typeof sweptPlanarContact==='function'&&typeof resolveRoadEdgeContact==='function'&&PHYSICS_FIXED_DT===1/120,grandPrixClassification:typeof recordGrandPrixClassification==='function'&&typeof getCareerClassification==='function',trackLength:trackLength>=5200&&trackLength<=5600};
+window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:'2.2.1',startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null}});
+console.info('ULTIMATE RACING 2.2.1 ready. QA:',startupChecks,'Tracks:',TRACKS.length,'Selected track:',selectedTrack.name,'Cars:',CAR_DATA.length,'AI opponents:',24,'Player baseline:',BASE_PERFORMANCE,'Track length:',Math.round(trackLength),'m');
 window.__UR_MAIN_READY__=true;
 window.__UR_FALLBACK_ACTIVE__=false;
 

@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
-  "description": "ULTIMATE RACING 2.2.0 — independent multi-key input and engine stability update",
+  "description": "ULTIMATE RACING 2.2.1 — small handling & camera tuning",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",

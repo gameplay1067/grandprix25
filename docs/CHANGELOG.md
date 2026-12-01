@@ -1,4 +1,12 @@
-## 2.2.1 — Steering Direction Fix
+## 2.2.1 — Small Handling & Camera Tuning
+
+Balance patch on top of 2.2.0. No new features, no engine restructuring, collision physics unchanged.
+
+- Collision camera shake reduced ~16%: the chase camera now absorbs 20% of each collision-induced heading/lateral jump (`CAMERA_IMPACT_DAMPING` 0 → 0.20) and eases back over the existing settle time (`CAMERA_IMPACT_RECOVERY` 0.16 s). The offset is capped (`CAMERA_IMPACT_MAX_YAW` 0.09 rad, `CAMERA_IMPACT_MAX_LATERAL` 0.35 m) so repeated hits cannot accumulate.
+- Normal (non-drift) steering strength +5% (`STEERING_STRENGTH` 1.00 → 1.05). Drift steering multiplier (1.50), acceleration, top speed, drift angle, mass and per-car handling values are unchanged.
+- Version metadata 2.2.0 → 2.2.1. See `docs/QA_REPORT_2.2.1_KO.md`.
+
+### Steering Direction Fix (PR #4, merged into 2.2.1)
 
 - No auto-steering: the heading is an absolute world direction that only changes from A/D input or a real barrier impact. Holding W alone keeps the car driving straight.
 - Fixed inverted guardrail response: after a barrier hit the car now deflects away from the wall instead of being rotated further into it (which made A/D feel unresponsive near walls).
