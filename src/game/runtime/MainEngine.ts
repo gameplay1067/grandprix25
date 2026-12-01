@@ -999,6 +999,9 @@ const skidMax=700;const skidPositions=new Float32Array(skidMax*2*3);const skidGe
 const skidMat=new THREE.LineBasicMaterial({color:0x060b12,transparent:true,opacity:.42});const skidLine=new THREE.LineSegments(skidGeo,skidMat);skidLine.frustumCulled=false;scene.add(skidLine);let skidCount=0,skidAccumulator=0;
 function addSkid(){const f=trackFrameAt(distanceAlong);for(const side of [-1,1]){const p=f.p.clone().addScaledVector(f.right,laneOffset+side*1.0).addScaledVector(f.tangent,-2.8);const i=(skidCount++%skidMax)*6;skidPositions[i]=p.x;skidPositions[i+1]=f.p.y+.09;skidPositions[i+2]=p.z;skidPositions[i+3]=p.x-f.tangent.x*2;skidPositions[i+4]=f.p.y+.09;skidPositions[i+5]=p.z-f.tangent.z*2;}skidGeo.attributes.position.needsUpdate=true;skidGeo.setDrawRange(0,Math.min(skidCount,skidMax)*2)}
 
+let steerInput=0,playerDriftSlip=0;
+const STEER_RISE_RATE=6.5,STEER_RETURN_RATE=9,STEER_FULL_AUTHORITY_SPEED=9,WALL_SCRUB_DECEL=40;
+function approachValue(current: number,target: number,maxDelta: number): number{return current<target?Math.min(target,current+maxDelta):Math.max(target,current-maxDelta)}
 let distanceAlong=0,speed=0,laneOffset=0,vehicleYaw=0,vehicleYawRate=0,driftAngle=0,nitro=.35,boostTimer=0,driftTime=0,drifting=false,driftQualityTime=0,driftQualityElapsed=0,playerPreviousDistance=0,playerPreviousLaneOffset=0;
 let elapsed=0,bestTime=Number(localStorage.getItem(trackBestKey())||(selectedTrackIndex===0?localStorage.getItem('ur_neon_best'):'0')||0),gameState='menu',countdownElapsed=0,finishTime=0,cameraMode=0,toastTimer=0;
 let playerSpecialTimer=0,playerSpecialCooldown=0,playerCruiseTimer=0,playerDriftExitTimer=0,playerAbilityName='';
@@ -1065,13 +1068,13 @@ if($('garageGrid'))renderGarageSelection();
 function cornerFactorAt(distance){const t=(((distance%trackLength)+trackLength)%trackLength)/trackLength;const ahead=trackCurve.getTangentAt((t+34/trackLength)%1).normalize();const behind=trackCurve.getTangentAt((t-34/trackLength+1)%1).normalize();const angle=Math.acos(clamp(ahead.dot(behind),-1,1));return clamp(1-angle*1.35,.70,1)}
 function getCornerFactor(){return cornerFactorAt(distanceAlong)}
 function shortestTrackDelta(a,b){const d=b-a;if(gameMode==='grandprix')return d;return ((d+trackLength/2)%trackLength+trackLength)%trackLength-trackLength/2}
-function resetCar(full=false){if(full){distanceAlong=raceStartDistance;speed=0;elapsed=0;nitro=.35}else{speed*=.55}laneOffset=0;vehicleYaw=trackYawAt(distanceAlong);vehicleYawRate=0;driftAngle=0;drifting=false;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;boostTimer=0;barrierHitCooldown=0;showToast('차량 위치를 복구했어')}
+function resetCar(full=false){if(full){distanceAlong=raceStartDistance;speed=0;elapsed=0;nitro=.35}else{speed*=.55}laneOffset=0;vehicleYaw=trackYawAt(distanceAlong);vehicleYawRate=0;steerInput=0;playerDriftSlip=0;driftAngle=0;drifting=false;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;boostTimer=0;barrierHitCooldown=0;showToast('차량 위치를 복구했어')}
 function gridLaneForColumn(col){return [-5.8,0,5.8][col]}
 function setAICarPose(rival,dt=0){const f=trackFrameAt(rival.distance);const pos=f.p.clone().addScaledVector(f.right,rival.laneOffset);pos.y=f.p.y+.16;rival.root.position.copy(pos);const yaw=Math.atan2(-f.tangent.x,-f.tangent.z);rival.root.rotation.set(0,yaw+rival.driftAngle,rival.drifting?-.045*Math.sign(rival.driftAngle||1):0);for(const w of rival.wheelPivots){w.pivot.rotation.y=w.front?-(rival.targetLane-rival.laneOffset)*.025:0;w.tire.rotation.x-=rival.speed*dt/.48}}
 function setupGrid(){const playerSlot=13;const rowSpacing=12.2;const playerRow=Math.floor(playerSlot/3);raceStartDistance=-playerRow*rowSpacing;distanceAlong=raceStartDistance;playerPreviousDistance=distanceAlong;laneOffset=gridLaneForColumn(playerSlot%3);playerPreviousLaneOffset=laneOffset;vehicleYaw=trackYawAt(distanceAlong);for(let i=0;i<24;i++){let slot=i;if(slot>=playerSlot)slot++;const row=Math.floor(slot/3),col=slot%3;const rival=aiCars[i];rival.startDistance=-row*rowSpacing;rival.distance=rival.startDistance;rival.previousDistance=rival.distance;rival.previousLaneOffset=rival.laneOffset;rival.baseLane=gridLaneForColumn(col);rival.targetLane=rival.baseLane;rival.laneOffset=clamp(rival.baseLane,-roadLaneLimit(rival.style),roadLaneLimit(rival.style));rival.speed=0;rival.nitro=.22+(i%5)*.09;rival.nitroTimer=0;rival.drifting=false;rival.wasDrifting=false;rival.driftExitTimer=0;rival.barrierHitCooldown=0;rival.specialTimer=0;rival.specialCooldown=0;rival.cruiseTimer=0;rival.launchTimer=rival.special==='street-falcon'?3:0;rival.driftAngle=0;rival.overtakeCooldown=0;rival.finished=false;rival.finishTime=null;rival.bestLapTime=null;rival.progress=0;rival.root.visible=true;setAICarPose(rival,0)} }
 function beginRace(mode='timeattack',reuseGrandPrixRoute=false){
   inputManager.clear();
-  gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
+  gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;steerInput=0;playerDriftSlip=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
   if(gameMode==='grandprix'){
     gpRunId=`gp-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
     const requested=clamp(Number($('gpTrackCount')?.value||5),2,20);
@@ -1256,11 +1259,22 @@ function updateCar(dt){
   // Kinematic spline movement: all racers share the same road corridor and body-envelope rules.
   const frameBefore=trackFrameAt(distanceAlong);
   const roadYaw=Math.atan2(-frameBefore.tangent.x,-frameBefore.tangent.z);
-  const steeringAuthority=(.075+speed*.0038)*(perf.handling*abilityHandling/BASE_PERFORMANCE.handling);
-  const targetYawRate=-steer*steeringAuthority*(drifting?1.50:1);
-  const yawResponse=1-Math.exp(-dt/(drifting?.31:.24));
+  // 2.2.1 steering model: vehicleYaw is an absolute world heading and only
+  // changes from A/D input (or a barrier contact). With W alone the car keeps
+  // driving straight; it never auto-steers to follow the road.
+  // Digital keys ramp in/out instead of snapping between -1/0/+1.
+  const steerReversing=steer!==0&&steerInput!==0&&Math.sign(steer)!==Math.sign(steerInput);
+  steerInput=approachValue(steerInput,steer,(steer===0||steerReversing?STEER_RETURN_RATE:STEER_RISE_RATE)*dt);
+  const handlingRatio=perf.handling*abilityHandling/BASE_PERFORMANCE.handling;
+  // No yaw authority at standstill: the car can no longer spin in place.
+  const steeringSpeedGate=clamp(speed/STEER_FULL_AUTHORITY_SPEED,0,1);
+  const steeringAuthority=(.075+speed*.0038)*handlingRatio*(drifting?1.50:1)*steeringSpeedGate;
+  // Releasing A/D stops the rotation; the heading stays where the player left it.
+  const targetYawRate=-steerInput*steeringAuthority;
+  const yawResponse=1-Math.exp(-dt/(drifting?.20:.12));
   vehicleYawRate=lerp(vehicleYawRate,targetYawRate,yawResponse);
   vehicleYaw=wrapAngle(vehicleYaw+vehicleYawRate*dt);
+  let headingOffset=wrapAngle(vehicleYaw-roadYaw);
   // The previous player model calculated driftAngle but never applied it to
   // car.rotation.y; only the lateral travel vector changed. That made the car
   // slide without the chassis visibly turning. Give the body a clear 19–25°
@@ -1269,24 +1283,35 @@ function updateCar(dt){
   const driftBodyResponse=1-Math.exp(-dt/(drifting?.14:.22));
   driftAngle=lerp(driftAngle,driftBodyTarget,driftBodyResponse);
   let bodyYaw=playerBodyYaw(vehicleYaw,driftAngle);
-  const driftSlip=drifting?-steer*.22*(perf.driftHandling/BASE_PERFORMANCE.driftHandling)*(.83+driftQuality*.17):0;
-  const travelYaw=vehicleYaw+driftSlip;
-  const travelError=wrapAngle(travelYaw-roadYaw);
+  // Drift slip is smoothed too, so pressing Space no longer jerks the travel direction sideways.
+  const driftSlipTarget=drifting?-steer*.22*(perf.driftHandling/BASE_PERFORMANCE.driftHandling)*(.83+driftQuality*.17):0;
+  playerDriftSlip=lerp(playerDriftSlip,driftSlipTarget,1-Math.exp(-dt/(drifting?.16:.24)));
+  const driftSlip=playerDriftSlip;
+  const travelError=wrapAngle(headingOffset+driftSlip);
   const forwardSpeed=speed*Math.cos(travelError);
   const lateralSpeed=-speed*Math.sin(travelError);
   distanceAlong+=forwardSpeed*dt;
   const requestedLane=laneOffset+lateralSpeed*dt;
-  const safeRoadLimit=roadLaneLimit(selectedCar,wrapAngle(bodyYaw-roadYaw));
+  const safeRoadLimit=roadLaneLimit(selectedCar,wrapAngle(headingOffset+driftAngle));
   const edgeContact=resolveRoadEdgeContact(laneOffset,requestedLane,lateralSpeed,safeRoadLimit,Math.max(0,barrierHitCooldown-dt));
   laneOffset=edgeContact.laneOffset;barrierHitCooldown=edgeContact.cooldown;
-  if(edgeContact.hit){
-    const headingError=wrapAngle(bodyYaw-roadYaw);
-    const inwardYaw=-edgeContact.side*(.012+edgeContact.strength*.055);
-    const correctedBodyYaw=wrapAngle(roadYaw+headingError*(.84-edgeContact.strength*.18)+inwardYaw-driftSlip*.06);
-    vehicleYaw=wrapAngle(correctedBodyYaw-driftAngle);
-    bodyYaw=playerBodyYaw(vehicleYaw,driftAngle);
-    vehicleYawRate=-edgeContact.side*(.10+edgeContact.strength*.34+edgeContact.rebound*.012);
-    speed=Math.max(0,speed-edgeContact.speedLoss);playSfx('rail');
+  const pressedSide=Math.abs(requestedLane)>safeRoadLimit?(Math.sign(requestedLane)||1):0;
+  if(edgeContact.hit||pressedSide!==0){
+    // side=+1 is the right barrier, -1 the left one. Positive yaw turns left,
+    // so turning *away* from a barrier means adding side*angle.
+    const side=edgeContact.hit?edgeContact.side:pressedSide;
+    const intoWall=Math.max(0,-side*headingOffset);
+    if(edgeContact.hit){
+      headingOffset+=side*(intoWall*(.55+edgeContact.strength*.30)+.012+edgeContact.strength*.045);
+      vehicleYawRate=side*(.10+edgeContact.strength*.30+edgeContact.rebound*.010);
+      speed=Math.max(0,speed-edgeContact.speedLoss);playSfx('rail');
+      // Only an actual barrier impact deflects the heading; A/D is otherwise the sole steering source.
+      vehicleYaw=wrapAngle(roadYaw+headingOffset);
+      bodyYaw=playerBodyYaw(vehicleYaw,driftAngle);
+    }else{
+      // Scraping along the barrier: no automatic rotation, just tyre/wall scrub.
+      speed=Math.max(0,speed-WALL_SCRUB_DECEL*Math.sin(Math.min(intoWall,Math.PI/2))*dt);
+    }
   }
 
   if(drifting){
@@ -1309,13 +1334,15 @@ function updateCar(dt){
   const f=trackFrameAt(distanceAlong);const pos=f.p.clone().addScaledVector(f.right,laneOffset);pos.y=f.p.y+.16;
   car.position.copy(pos);car.rotation.y=bodyYaw;
   car.rotation.z=lerp(car.rotation.z,drifting?-steer*.105:0,1-Math.exp(-5.8*dt));
-  for(const wheel of wheels){wheel.pivot.rotation.y=wheel.front?-steer*(drifting?.27:.20):0;wheel.tire.rotation.x-=speed*dt/.48}
+  for(const wheel of wheels){wheel.pivot.rotation.y=wheel.front?-steerInput*(drifting?.27:.20):0;wheel.tire.rotation.x-=speed*dt/.48}
   const activeFlame=usingNitro&&speed>18;for(const flame of flames){flame.visible=activeFlame;flame.scale.setScalar(activeFlame ? .75+Math.random()*.55 : .01)}nitroLight.intensity=activeFlame?55:0;
   underGlow.intensity=drifting?32:18;
   // Decay/recycle smoke.
   for(const item of smokePool){if(item.life>0){item.life-=dt;item.mesh.position.y+=dt*1.8;item.mesh.scale.multiplyScalar(1+dt*.38);item.mesh.material.opacity=Math.max(0,item.life/1.15*.22);if(item.life<=0)item.mesh.visible=false}}
   const ratio=clamp(speed/performanceFor(selectedCar).maxSpeed,0,1);const cameraProfile=getCameraFollowProfile(cameraMode,ratio,activeFlame);camera.fov=lerp(camera.fov,cameraProfile.fieldOfView,1-Math.exp(-3*dt));camera.updateProjectionMatrix();
-  const carForward=new THREE.Vector3(-Math.sin(bodyYaw),0,-Math.cos(bodyYaw));
+  // Camera follows the travel direction (plus a little body yaw) so drifts don't swing the whole view.
+  const cameraYaw=wrapAngle(vehicleYaw+playerDriftSlip+driftAngle*.35);
+  const carForward=new THREE.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
   cameraPos.copy(pos).addScaledVector(carForward,-cameraProfile.back);cameraPos.y+=cameraProfile.height;camera.position.lerp(cameraPos,1-Math.exp(-4.8*dt));
   lookPos.copy(pos).addScaledVector(carForward,cameraProfile.lookAhead);lookPos.y+=1.5;camera.lookAt(lookPos);
   updateAudio();
