@@ -12,7 +12,7 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.1', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.2.1'));
+check('version metadata is 2.2.2', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.2.2'));
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
   assert.equal((source.match(/\{name:'/g) ?? []).length, 20);
@@ -107,6 +107,61 @@ check('legacy compatibility boundaries are explicitly documented', () => {
   const files = ['src/game/runtime/MainEngine.ts','src/game/input/SettingsBridge.ts','src/game/fallback/CanvasFallback.ts'];
   for (const file of files) assert.match(read(file), /^\/\/ @ts-nocheck/m, file);
   assert.match(read('docs/TS_MIGRATION_2.1.0_KO.md'), /완전한 strict TypeScript/);
+});
+
+// ---------- 2.2.2 UI / preview / language checks ----------
+const catalogKeys = file => new Set([...read(file).matchAll(/^\s*'([A-Za-z0-9_.\-{}]+)':/gm)].map(match => match[1]).concat([...read(file).matchAll(/,\s*'([A-Za-z0-9_.\-]+)':/g)].map(match => match[1])));
+check('2.2.2 English and Korean catalogs have identical keys', () => {
+  const en = catalogKeys('src/game/i18n/locales/en.ts');
+  const ko = catalogKeys('src/game/i18n/locales/ko.ts');
+  assert.ok(en.size > 300, `expected a full catalog, got ${en.size} keys`);
+  assert.deepEqual([...en].filter(key => !ko.has(key)), [], 'missing in ko');
+  assert.deepEqual([...ko].filter(key => !en.has(key)), [], 'extra in ko');
+  assert.match(read('src/game/i18n/locales/ko.ts'), /export const ko: Catalog/);
+});
+check('2.2.2 every data-i18n key in the HTML exists in the English catalog', () => {
+  const en = catalogKeys('src/game/i18n/locales/en.ts');
+  const html = read('public/game/index.html');
+  const keys = [...html.matchAll(/data-i18n(?:-html)?="([^"]+)"/g)].map(match => match[1]);
+  for (const match of html.matchAll(/data-i18n-attr="([^"]+)"/g)) for (const pair of match[1].split(',')) keys.push(pair.split(':')[1]);
+  assert.ok(keys.length > 100, `expected the HTML to be translated, got ${keys.length} keys`);
+  assert.deepEqual([...new Set(keys)].filter(key => !en.has(key)), []);
+});
+check('2.2.2 default language is English and the browser language is never auto-detected', () => {
+  const i18n = read('src/game/i18n/index.ts');
+  assert.match(i18n, /DEFAULT_LANGUAGE[^=]*=\s*'en'/);
+  assert.match(i18n, /LANGUAGE_STORAGE_KEY\s*=\s*'ur_language'/);
+  for (const file of ['src/game/i18n/index.ts','src/components/LanguageProvider.tsx','src/game/runtime/MainEngine.ts']) assert.doesNotMatch(read(file), /navigator\.(language|languages)/, file);
+  assert.match(read('app/layout.tsx'), /<html lang="en">/);
+});
+check('2.2.2 main menu shows exactly four primary entries', () => {
+  const html = read('public/game/index.html');
+  assert.equal((html.match(/data-main-menu="/g) ?? []).length, 4);
+  for (const id of ['startBtn','aiStartBtn','garageBtn','settingsBtn']) assert.match(html, new RegExp(`id="${id}"[^>]*data-main-menu`));
+  assert.doesNotMatch(html, /id="(trackBtn|lapSelect|trackScreen|garagePreviewCanvas)"/);
+});
+check('2.2.2 UI stylesheet and preview module are wired', () => {
+  assert.match(read('public/game/index.html'), /<link rel="stylesheet" href="\.\/ui\.css">/);
+  const preview = read('src/game/rendering/VehiclePreview.ts');
+  assert.doesNotMatch(preview, /@ts-nocheck/);
+  assert.match(preview, /dispose\(\): void/);
+  assert.match(preview, /visibilitychange/);
+  assert.match(preview, /ResizeObserver/);
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /showVehiclePreview\('garagePreviewHost'/);
+  assert.match(engine, /\$\{prefix\}PreviewHost/);
+  for (const host of ['taPreviewHost','gpPreviewHost','garagePreviewHost']) assert.match(read('public/game/index.html'), new RegExp(`id="${host}"`));
+});
+check('2.2.2 every setup screen offers Back and Home', () => {
+  const html = read('public/game/index.html');
+  for (const id of ['timeAttackScreen','grandPrixScreen','garageScreen','settingsScreen']) {
+    const start = html.indexOf(`id="${id}"`);
+    assert.ok(start > 0, id);
+    const next = html.indexOf('class="ur-screen', start + 10);
+    const section = html.slice(start, next > 0 ? next : undefined);
+    assert.match(section, /data-nav="back"/, `${id} back`);
+    assert.match(section, /data-nav="home"/, `${id} home`);
+  }
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);

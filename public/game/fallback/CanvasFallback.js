@@ -1,11 +1,20 @@
 // @ts-nocheck -- preserved legacy compatibility script; typed API boundaries are defined in adjacent modules.
-import { getGameElement } from '../types/GameDom.js';
+import { t as tr, getLanguage, setLanguage, onLanguageChange } from '../i18n/index.js';
 export function installCanvasFallback() {
     /* ULTIMATE RACING boot guard + playable Canvas compatibility mode.
        This is activated when file:// module loading, the CDN, or WebGL initialization is blocked. */
     (function () {
         'use strict';
-        const $ = getGameElement;
+        // Null-safe lookup: the compatibility mode must keep working even if a layout no longer has an element.
+        const NULL_EL = document.createElement('div');
+        const $ = (id) => document.getElementById(id) || NULL_EL;
+        const trackName = (i) => getLanguage() === 'ko' ? tracks[i][1] : tracks[i][0];
+        const trackType = (i) => tr(`track.${i}.typeLabel`, undefined, tracks[i][2]);
+        const carLabel = (i) => tr(`profile.${cars[i][0].split(' ')[0]}.label`, undefined, cars[i][2]);
+        const ordinal = (position) => tr('position.ordinal', { position });
+        const SCREENS = ['menuScreen', 'timeAttackScreen', 'grandPrixScreen', 'garageScreen', 'settingsScreen'];
+        function screen(id) { SCREENS.forEach(s => { const el = document.getElementById(s); if (el)
+            el.style.display = s === id ? 'flex' : 'none'; }); document.body.dataset.screen = id ? id.replace('Screen', '').toLowerCase() : 'race'; }
         const safeGet = (k, d = '') => { try {
             const v = localStorage.getItem(k);
             return v === null ? d : v;
@@ -44,32 +53,31 @@ export function installCanvasFallback() {
         function updateTrackLabels() { const t = tracks[selectedTrack]; const top = document.querySelector('.top-right'); if (top) {
             top.querySelector('.track-no').textContent = `TRACK ${String(selectedTrack + 1).padStart(2, '0')} / 20`;
             top.querySelector('.track-name').textContent = t[0];
-            top.querySelector('.track-type').textContent = `${t[2].toUpperCase()} · WEB COMPATIBILITY MODE`;
-        } if ($('trackLayoutValue'))
-            $('trackLayoutValue').textContent = t[2]; if ($('trackEnvironmentValue'))
-            $('trackEnvironmentValue').textContent = t[1]; if ($('menuCarName'))
-            $('menuCarName').innerHTML = cars[selectedCar][0].split(' ')[0] + ' <small>FREE</small>'; if ($('trackLapValue'))
-            $('trackLapValue').innerHTML = '~ 01:00 <small>MIN</small>'; }
+            top.querySelector('.track-type').textContent = `${trackType(selectedTrack).toUpperCase()} · ${tr('fallback.mode')}`;
+        } $('menuCarName').textContent = cars[selectedCar][0]; $('menuCarClass').textContent = carLabel(selectedCar); $('menuTaMeta').textContent = tr('menu.ta.meta', { no: String(selectedTrack + 1).padStart(2, '0'), name: t[0] }); $('taTrackName').textContent = t[0]; $('taTrackSub').textContent = `${trackName(selectedTrack)} · ${trackType(selectedTrack)}`; }
         function carSvg(color) { return `<svg viewBox="0 0 160 72" aria-hidden="true"><ellipse cx="80" cy="57" rx="61" ry="8" fill="#000" opacity=".35"/><path d="M18 46 L27 34 Q34 29 49 27 L61 14 Q68 8 93 10 L111 23 L132 29 Q143 33 145 45 L138 53 L24 53Z" fill="${color}" stroke="#d9faff" stroke-opacity=".55" stroke-width="1.5"/><path d="M55 27 L67 15 Q73 12 91 14 L105 26Z" fill="#102438" stroke="#bceeff" stroke-opacity=".5"/><path d="M21 43 L139 43" stroke="#fff" stroke-opacity=".34"/><path d="M28 48h15 M117 48h15" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M27 54v-8 M134 54v-8" stroke="#111923" stroke-width="8" stroke-linecap="round"/></svg>`; }
         function renderGarage() { const grid = $('garageGrid'); if (!grid)
-            return; grid.innerHTML = ''; cars.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'car-card' + (i === selectedCar ? ' selected' : ''); b.dataset.carIndex = i; b.innerHTML = `<div class="car-swatch">${carSvg(c[1])}</div><div class="car-card-name">${c[0]}</div><div class="car-card-type">${c[2]}</div><div class="car-card-bottom"><span class="car-card-free">FREE · 100%</span><span class="car-card-num">${String(i + 1).padStart(2, '0')}</span></div>`; b.addEventListener('click', () => { selectedCar = i; safeSet('ur_selected_car', i); renderGarage(); updateTrackLabels(); drawGaragePreview(); }); grid.appendChild(b); }); const c = cars[selectedCar]; $('garageCarIndex').textContent = `VEHICLE ${String(selectedCar + 1).padStart(2, '0')} / 10`; $('garageCarName').textContent = c[0].replace(' ', '\n'); $('garageCarClass').textContent = c[2]; $('garageCarDesc').textContent = '차량마다 서로 다른 코너링·가속·최고속도 특성을 가진 오리지널 하이퍼카.'; const profileNotes = ['밸런스형', '최고속도 +6% · 가속 -4%', '가속 +7% · 코너링 -2%', '코너링 +7% · 최고속도 -3%', '코너링 +5% · 브레이크 +5%', '가속 +5% · 니트로 +3%', '최고속도 +4% · 묵직한 조향', '코너링 +6% · 가속 +4%', '최고속도 +7% · 가속 -5%', '니트로 +5% · 밸런스형']; const specs = $('garageSpecs'); if (specs)
-            specs.innerHTML = ['최고 속도', '가속력', '핸들링', '드리프트', '브레이크', '니트로'].map((label, i) => `<div class="garage-spec"><span>${label}</span><strong>${[100, 100, 100, 100, 100, 100][i]}% <small>BASE</small></strong></div>`).join(''); const note = $('garagePerformanceNote'); if (note)
-            note.textContent = profileNotes[selectedCar]; drawGaragePreview(); }
-        function drawGaragePreview() { const cv = $('garagePreviewCanvas'); if (!cv)
-            return; const box = cv.getBoundingClientRect(), ww = Math.max(240, box.width || 360), hh = Math.max(110, box.height || 166); cv.width = Math.round(ww * dpr); cv.height = Math.round(hh * dpr); const c = cv.getContext('2d'); if (!c)
+            return; grid.innerHTML = ''; cars.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'car-card' + (i === selectedCar ? ' selected' : ''); b.dataset.carIndex = i; b.innerHTML = `<div class="car-swatch">${carSvg(c[1])}</div><div class="car-card-name">${c[0]}</div><div class="car-card-type">${carLabel(i)}</div><div class="car-card-bottom"><span class="car-card-free">FREE · 100%</span><span class="car-card-num">${String(i + 1).padStart(2, '0')}</span></div>`; b.addEventListener('click', () => { selectedCar = i; safeSet('ur_selected_car', i); renderGarage(); updateTrackLabels(); drawGaragePreview(); }); grid.appendChild(b); }); const c = cars[selectedCar]; $('garageCarIndex').textContent = `VEHICLE ${String(selectedCar + 1).padStart(2, '0')} / 10`; $('garageCarName').textContent = c[0].replace(' ', '\n'); $('garageCarClass').textContent = carLabel(selectedCar); $('garageCarDesc').textContent = tr('fallback.carDesc'); const specs = $('garageSpecs'); if (specs)
+            specs.innerHTML = [tr('stat.topSpeed'), tr('stat.acceleration'), tr('stat.handling'), tr('stat.drift'), tr('stat.braking'), tr('stat.nitro')].map((label, i) => `<div class="garage-spec"><span>${label}</span><strong>${[100, 100, 100, 100, 100, 100][i]}% <small>BASE</small></strong></div>`).join(''); drawGaragePreview(); }
+        function drawGaragePreview() { const host = document.getElementById('garagePreviewHost'); if (!host)
+            return; let cv = host.querySelector('canvas.compat-preview'); if (!cv) {
+            cv = document.createElement('canvas');
+            cv.className = 'compat-preview';
+            host.appendChild(cv);
+        } const box = cv.getBoundingClientRect(), ww = Math.max(240, box.width || 360), hh = Math.max(110, box.height || 166); cv.width = Math.round(ww * dpr); cv.height = Math.round(hh * dpr); const c = cv.getContext('2d'); if (!c)
             return; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, ww, hh); c.fillStyle = '#071320'; c.fillRect(0, 0, ww, hh); const glow = c.createRadialGradient(ww / 2, hh * .7, 4, ww / 2, hh * .7, ww * .48); glow.addColorStop(0, cars[selectedCar][1] + '55'); glow.addColorStop(1, 'transparent'); c.fillStyle = glow; c.fillRect(0, 0, ww, hh); c.save(); c.translate(ww / 2, hh * .58); c.scale(1.55, 1.05); c.fillStyle = cars[selectedCar][1]; c.strokeStyle = '#ddfaff'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-92, 12); c.lineTo(-75, -8); c.lineTo(-36, -15); c.lineTo(-18, -32); c.lineTo(34, -29); c.lineTo(64, -12); c.lineTo(85, -5); c.lineTo(94, 13); c.lineTo(83, 23); c.lineTo(-82, 23); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#14283d'; c.beginPath(); c.moveTo(-30, -14); c.lineTo(-14, -28); c.lineTo(29, -26); c.lineTo(53, -12); c.closePath(); c.fill(); c.fillStyle = '#060b12'; [-62, 57].forEach(x => { c.beginPath(); c.roundRect(x - 12, 12, 24, 17, 5); c.fill(); }); c.restore(); }
         function renderTracks() { const grid = $('trackGrid'); if (!grid)
             return; grid.innerHTML = ''; tracks.forEach((t, i) => { if (filter !== 'all' && t[3] !== filter)
-            return; const b = document.createElement('button'); b.type = 'button'; b.className = 'track-card' + (i === selectedTrack ? ' selected' : ''); b.style.setProperty('--track-accent', t[4]); b.innerHTML = `<div class="track-card-top"><span class="track-card-no">TRACK ${String(i + 1).padStart(2, '0')}</span><span>~01:00</span></div><div class="track-card-art">${carSvg(t[4])}</div><div class="track-card-name">${t[0]}</div><div class="track-card-kr">${t[1]}</div><div class="track-card-bottom"><span class="track-tag">${t[2]}</span><span class="track-lap">1 LAP</span></div>`; b.addEventListener('click', () => { selectedTrack = i; safeSet('ur_selected_track', i); updateTrackLabels(); renderTracks(); hide('trackScreen'); show('menuScreen'); showToast(`${t[1]} 선택 완료`); }); grid.appendChild(b); }); }
-        function openGarage() { hide('menuScreen'); show('garageScreen'); renderGarage(); }
-        function closeGarage() { hide('garageScreen'); show('menuScreen'); updateTrackLabels(); }
-        function openTracks() { hide('menuScreen'); show('trackScreen'); renderTracks(); }
-        function closeTracks() { hide('trackScreen'); show('menuScreen'); }
-        function openRecords() { hide('menuScreen'); const stats = safeJson('ur_race_stats', {}), hist = safeJson('ur_race_history', []); $('recordsStats').innerHTML = [['RACES', stats.races || 0], ['WINS', stats.wins || 0], ['PODIUMS', stats.podiums || 0], ['DISTANCE', (Math.round((stats.distance || 0) / 1000)) + ' KM']].map(x => `<div class="record-stat"><span>${x[0]}</span><strong>${x[1]}</strong></div>`).join(''); $('trackRecords').innerHTML = `<table class="records-table"><tbody>${tracks.map((t, i) => `<tr><td>${String(i + 1).padStart(2, '0')} · ${t[0]}</td><td>${safeGet('ur_best_track_' + i, '--')}</td></tr>`).join('')}</tbody></table>`; $('recentRaces').innerHTML = hist.length ? hist.slice(0, 10).map(r => `<div class="recent-item"><span><b>${r.track || 'RACE'}</b><small>${r.mode || 'TIME ATTACK'} · ${r.date || ''}</small></span><strong>${r.time || '--'}</strong></div>`).join('') : '<div class="records-empty">아직 저장된 레이스 기록이 없어. 첫 레이스를 완주해 봐!</div>'; $('achievementList').innerHTML = window.__UR_RENDER_ACHIEVEMENTS__?.() || ''; show('recordsScreen'); }
-        function closeRecords() { hide('recordsScreen'); show('menuScreen'); }
-        function openSettings() { hide('menuScreen'); show('settingsScreen'); $('settingSound').checked = soundOn; $('settingMusic').checked = safeGet('ur_music_enabled', 'true') !== 'false'; $('settingEffects').checked = effectsOn; $('settingShake').checked = safeGet('ur_camera_shake', 'true') !== 'false'; $('settingVolume').value = safeGet('ur_volume', '0.75'); $('volumeValue').textContent = Math.round(Number($('settingVolume').value) * 100) + '%'; $('settingQuality').value = safeGet('ur_graphics_quality', 'normal'); window.__UR_SETTINGS__?.refresh(); }
-        function closeSettings() { hide('settingsScreen'); show('menuScreen'); }
-        function startRace(nextMode) { mode = nextMode; laps = mode === 'timeattack' ? 1 : Number($('lapSelect')?.value || 3); elapsed = 0; playerProgress = 0; playerSpeed = 0; lane = 0; nitro = .35; boost = 0; carVisualAngle = 0; ai = Array.from({ length: 24 }, (_, i) => ({ name: `AI-${String(i + 1).padStart(2, '0')}`, progress: -(i % 6) * 9 - Math.floor(i / 6) * 18, speed: 65 + (i % 7) * 3.4, variation: .94 + (i % 9) * .016, lane: (i % 5 - 2) * 2.5, finished: false })); hide('menuScreen'); hide('garageScreen'); hide('trackScreen'); hide('recordsScreen'); hide('settingsScreen'); hide('finishScreen'); hide('pauseScreen'); show('hud', 'block'); show('soundBtn', 'block'); $('soundBtn').textContent = soundOn ? '♪ SOUND ON' : '♪ SOUND OFF'; gameState = 'countdown'; countdown = 3.8; $('countdown').style.display = 'flex'; $('countdown').textContent = '3'; $('raceStatusLabel').textContent = mode === 'grandprix' ? '현재 순위' : '타임어택'; $('positionSuffix').textContent = mode === 'grandprix' ? '/ 25' : '/ --'; $('hudCarName').textContent = cars[selectedCar][0].split(' ')[0]; $('bestTime').textContent = safeGet('ur_best_track_' + selectedTrack, '--:--.---'); showToast(mode === 'grandprix' ? 'AI 24대 출전 · 총 25대 레이스' : '타임어택 준비 완료'); }
+            return; const b = document.createElement('button'); b.type = 'button'; b.className = 'track-card' + (i === selectedTrack ? ' selected' : ''); b.style.setProperty('--track-accent', t[4]); b.innerHTML = `<div class="track-card-top"><span class="track-card-no">TRACK ${String(i + 1).padStart(2, '0')}</span><span>~01:00</span></div><div class="track-card-art">${carSvg(t[4])}</div><div class="track-card-name">${t[0]}</div><div class="track-card-kr">${trackName(i)}</div><div class="track-card-bottom"><span class="track-tag">${trackType(i)}</span><span class="track-lap">1 LAP</span></div>`; b.addEventListener('click', () => { selectedTrack = i; safeSet('ur_selected_track', i); updateTrackLabels(); renderTracks(); showToast(tr('fallback.trackSelected', { name: trackName(i) })); }); grid.appendChild(b); }); }
+        function openGarage() { screen('garageScreen'); renderGarage(); }
+        function closeGarage() { screen('menuScreen'); updateTrackLabels(); }
+        function openTracks() { screen('timeAttackScreen'); renderTracks(); }
+        function closeTracks() { screen('menuScreen'); }
+        function openRecords() { const stats = safeJson('ur_race_stats', {}), hist = safeJson('ur_race_history', []); $('recordsStats').innerHTML = [['RACES', stats.races || 0], ['WINS', stats.wins || 0], ['PODIUMS', stats.podiums || 0], ['DISTANCE', (Math.round((stats.distance || 0) / 1000)) + ' KM']].map(x => `<div class="record-stat"><span>${x[0]}</span><strong>${x[1]}</strong></div>`).join(''); $('trackRecords').innerHTML = `<table class="records-table"><tbody>${tracks.map((t, i) => `<tr><td>${String(i + 1).padStart(2, '0')} · ${t[0]}</td><td>${safeGet('ur_best_track_' + i, '--')}</td></tr>`).join('')}</tbody></table>`; $('recentRaces').innerHTML = hist.length ? hist.slice(0, 10).map(r => `<div class="recent-item"><span><b>${r.track || 'RACE'}</b><small>${r.mode || 'TIME ATTACK'} · ${r.date || ''}</small></span><strong>${r.time || '--'}</strong></div>`).join('') : `<div class="records-empty">${tr('fallback.empty')}</div>`; $('achievementList').innerHTML = window.__UR_RENDER_ACHIEVEMENTS__?.() || ''; show('recordsScreen'); }
+        function closeRecords() { hide('recordsScreen'); }
+        function openSettings() { screen('settingsScreen'); $('settingLanguage').value = getLanguage(); $('settingSound').checked = soundOn; $('settingMusic').checked = safeGet('ur_music_enabled', 'true') !== 'false'; $('settingEffects').checked = effectsOn; $('settingShake').checked = safeGet('ur_camera_shake', 'true') !== 'false'; $('settingVolume').value = safeGet('ur_volume', '0.75'); $('volumeValue').textContent = Math.round(Number($('settingVolume').value) * 100) + '%'; $('settingQuality').value = safeGet('ur_graphics_quality', 'normal'); window.__UR_SETTINGS__?.refresh(); }
+        function closeSettings() { screen('menuScreen'); }
+        function startRace(nextMode) { mode = nextMode; laps = mode === 'timeattack' ? 1 : Math.max(2, Math.min(20, Number(document.getElementById('gpTrackCount')?.value || 3) || 3)); elapsed = 0; playerProgress = 0; playerSpeed = 0; lane = 0; nitro = .35; boost = 0; carVisualAngle = 0; ai = Array.from({ length: 24 }, (_, i) => ({ name: `AI-${String(i + 1).padStart(2, '0')}`, progress: -(i % 6) * 9 - Math.floor(i / 6) * 18, speed: 65 + (i % 7) * 3.4, variation: .94 + (i % 9) * .016, lane: (i % 5 - 2) * 2.5, finished: false })); screen(null); hide('recordsScreen'); hide('finishScreen'); hide('pauseScreen'); show('hud', 'block'); show('soundBtn', 'block'); $('soundBtn').textContent = tr(soundOn ? 'hud.soundOn' : 'hud.soundOff'); gameState = 'countdown'; countdown = 3.8; $('countdown').style.display = 'flex'; $('countdown').textContent = '3'; $('raceStatusLabel').textContent = mode === 'grandprix' ? tr('hud.position') : tr('mode.ta'); $('positionSuffix').textContent = mode === 'grandprix' ? '/ 25' : '/ --'; $('hudCarName').textContent = cars[selectedCar][0].split(' ')[0]; $('bestTime').textContent = safeGet('ur_best_track_' + selectedTrack, '--:--.---'); showToast(tr(mode === 'grandprix' ? 'fallback.gpToast' : 'fallback.taToast')); }
         function pauseRace() { if (gameState === 'racing') {
             gameState = 'paused';
             show('pauseScreen');
@@ -81,7 +89,7 @@ export function installCanvasFallback() {
         } }
         function finishRace() { gameState = 'finished'; hide('hud'); hide('countdown'); hide('pauseScreen'); const order = [{ player: true, progress: playerProgress }, ...ai.map(x => ({ player: false, progress: x.progress, name: x.name }))].sort((a, b) => b.progress - a.progress); const pos = order.findIndex(x => x.player) + 1; const time = mode === 'timeattack' ? elapsed : elapsed; const key = 'ur_best_track_' + selectedTrack; const old = Number(safeGet(key, '0')) || 0; if (mode === 'timeattack' && (!old || time < old)) {
             safeSet(key, formatTime(time));
-        } const stats = safeJson('ur_race_stats', {}); stats.races = (stats.races || 0) + 1; stats.wins = (stats.wins || 0) + (pos === 1 && mode === 'grandprix' ? 1 : 0); stats.podiums = (stats.podiums || 0) + (pos <= 3 && mode === 'grandprix' ? 1 : 0); stats.distance = (stats.distance || 0) + trackLength * laps; safeSet('ur_race_stats', JSON.stringify(stats)); const hist = safeJson('ur_race_history', []); hist.unshift({ track: tracks[selectedTrack][0], mode: mode === 'grandprix' ? 'AI GRAND PRIX' : 'TIME ATTACK', time: formatTime(time), date: new Date().toLocaleDateString() }); safeSet('ur_race_history', JSON.stringify(hist.slice(0, 40))); $('finishKicker').textContent = `RACE COMPLETE · ${tracks[selectedTrack][0]}`; $('finishTitle').textContent = mode === 'grandprix' ? `${pos}위로 완주` : '타임어택 완료'; $('finishMessage').textContent = mode === 'grandprix' ? `25대 중 ${pos}위 · ${laps}랩 완주` : '서킷 한 바퀴를 완주했어.'; $('resultTime').textContent = formatTime(time); $('resultTimeLabel').textContent = mode === 'grandprix' ? '레이스 기록' : '1랩 기록'; $('resultBest').textContent = 'BEST LAP ' + formatTime(time); $('raceResults').style.display = mode === 'grandprix' ? 'block' : 'none'; $('raceResults').innerHTML = mode === 'grandprix' ? '<b>FINAL CLASSIFICATION · TOP 10</b><br>' + order.slice(0, 10).map((r, i) => `${i + 1}. ${r.player ? '<b>YOU</b>' : r.name}`).join('<br>') : ''; $('resultSplits').innerHTML = ''; $('resultSummary').textContent = `${tracks[selectedTrack][0]} · ${cars[selectedCar][0]} · ${laps} LAP`; show('finishScreen'); }
+        } const stats = safeJson('ur_race_stats', {}); stats.races = (stats.races || 0) + 1; stats.wins = (stats.wins || 0) + (pos === 1 && mode === 'grandprix' ? 1 : 0); stats.podiums = (stats.podiums || 0) + (pos <= 3 && mode === 'grandprix' ? 1 : 0); stats.distance = (stats.distance || 0) + trackLength * laps; safeSet('ur_race_stats', JSON.stringify(stats)); const hist = safeJson('ur_race_history', []); hist.unshift({ track: tracks[selectedTrack][0], mode: mode === 'grandprix' ? 'AI GRAND PRIX' : 'TIME ATTACK', time: formatTime(time), date: new Date().toLocaleDateString() }); safeSet('ur_race_history', JSON.stringify(hist.slice(0, 40))); $('finishKicker').textContent = `RACE COMPLETE · ${tracks[selectedTrack][0]}`; $('finishTitle').textContent = mode === 'grandprix' ? tr('fallback.gpTitle', { position: ordinal(pos) }) : tr('fallback.taTitle'); $('finishMessage').textContent = mode === 'grandprix' ? tr('fallback.gpMessage', { position: ordinal(pos), laps }) : tr('fallback.taMessage'); $('resultTime').textContent = formatTime(time); $('resultTimeLabel').textContent = tr(mode === 'grandprix' ? 'fallback.gpTimeLabel' : 'fallback.taTimeLabel'); $('resultBest').textContent = 'BEST LAP ' + formatTime(time); $('raceResults').style.display = mode === 'grandprix' ? 'block' : 'none'; $('raceResults').innerHTML = mode === 'grandprix' ? '<b>FINAL CLASSIFICATION · TOP 10</b><br>' + order.slice(0, 10).map((r, i) => `${i + 1}. ${r.player ? `<b>${tr('finish.you')}</b>` : r.name}`).join('<br>') : ''; $('resultSplits').innerHTML = ''; $('resultSummary').textContent = `${tracks[selectedTrack][0]} · ${cars[selectedCar][0]} · ${laps} LAP`; show('finishScreen'); }
         function drawCar(c, x, y, scale, color, angle = 0, tail = true) { c.save(); c.translate(x, y); c.rotate(angle); const ww = 20 * scale, hh = 37 * scale; c.shadowBlur = 14 * scale; c.shadowColor = color; c.fillStyle = color; c.beginPath(); c.moveTo(0, -hh); c.lineTo(ww * .72, -hh * .55); c.lineTo(ww * .9, hh * .48); c.lineTo(ww * .62, hh); c.lineTo(-ww * .62, hh); c.lineTo(-ww * .9, hh * .48); c.lineTo(-ww * .72, -hh * .55); c.closePath(); c.fill(); c.shadowBlur = 0; c.fillStyle = '#102238'; c.fillRect(-ww * .52, -hh * .45, ww * 1.04, hh * .4); c.fillStyle = tail ? '#ff526d' : '#e5faff'; c.fillRect(-ww * .62, hh * .68, ww * .35, 3 * scale); c.fillRect(ww * .27, hh * .68, ww * .35, 3 * scale); c.restore(); }
         function drawMap() { const cv = $('mapCanvas'); if (!cv)
             return; const c = cv.getContext('2d'); if (!c)
@@ -276,7 +284,7 @@ export function installCanvasFallback() {
             if (!ctx) {
                 const notice = document.createElement('div');
                 notice.style.cssText = 'position:fixed;inset:0;background:#050914;color:white;display:grid;place-items:center;z-index:10000;padding:30px;text-align:center';
-                notice.textContent = '이 브라우저에서 Canvas 2D를 사용할 수 없어. Chrome 또는 Edge 최신 버전으로 다시 열어 줘.';
+                notice.textContent = tr('fallback.canvasUnsupported');
                 document.body.appendChild(notice);
                 return;
             }
@@ -284,37 +292,39 @@ export function installCanvasFallback() {
             updateTrackLabels();
             renderGarage();
             renderTracks();
-            show('menuScreen');
+            screen('menuScreen');
             hide('hud');
-            showToast('웹 호환 모드로 실행했어 · 버튼과 레이스 조작 사용 가능');
+            showToast(tr('fallback.activeToast'));
             $('garageBtn').addEventListener('click', openGarage);
             $('garageClose').addEventListener('click', closeGarage);
-            $('garageConfirm').addEventListener('click', () => { closeGarage(); showToast(`${cars[selectedCar][0]} 선택 완료`); });
-            $('trackBtn').addEventListener('click', openTracks);
-            $('trackClose').addEventListener('click', closeTracks);
+            $('garageConfirm').addEventListener('click', () => { closeGarage(); showToast(tr('fallback.carSelected', { name: cars[selectedCar][0] })); });
+            document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { hide('recordsScreen'); screen('menuScreen'); updateTrackLabels(); }));
+            $('aiStartBtn').addEventListener('click', () => screen('grandPrixScreen'));
+            $('taStartBtn').addEventListener('click', () => startRace('timeattack'));
+            $('gpStartBtn').addEventListener('click', () => startRace('grandprix'));
+            $('settingsRecordsBtn').addEventListener('click', openRecords);
             document.querySelectorAll('[data-track-filter]').forEach(b => b.addEventListener('click', () => { filter = b.dataset.trackFilter; document.querySelectorAll('[data-track-filter]').forEach(x => x.classList.toggle('active', x === b)); renderTracks(); }));
-            $('startBtn').addEventListener('click', () => startRace('timeattack'));
-            $('aiStartBtn').addEventListener('click', () => startRace('grandprix'));
+            $('startBtn').addEventListener('click', openTracks);
             $('howBtn').addEventListener('click', () => show('howScreen'));
             $('closeHowBtn').addEventListener('click', () => hide('howScreen'));
             $('recordsBtn').addEventListener('click', openRecords);
             $('closeRecords').addEventListener('click', closeRecords);
             $('closeRecordsBottom').addEventListener('click', closeRecords);
             $('settingsBtn').addEventListener('click', openSettings);
-            $('closeSettings').addEventListener('click', closeSettings);
-            $('closeSettingsBottom').addEventListener('click', closeSettings);
             $('resumeBtn').addEventListener('click', pauseRace);
             $('restartPauseBtn').addEventListener('click', () => startRace(mode));
-            $('menuPauseBtn').addEventListener('click', () => { gameState = 'menu'; hide('pauseScreen'); hide('hud'); hide('soundBtn'); show('menuScreen'); });
+            $('menuPauseBtn').addEventListener('click', () => { gameState = 'menu'; hide('pauseScreen'); hide('hud'); hide('soundBtn'); screen('menuScreen'); });
             $('againBtn').addEventListener('click', () => startRace(mode));
-            $('menuFinishBtn').addEventListener('click', () => { hide('finishScreen'); hide('hud'); show('menuScreen'); gameState = 'menu'; });
-            $('soundBtn').addEventListener('click', () => { soundOn = !soundOn; safeSet('ur_sound', soundOn); $('soundBtn').textContent = soundOn ? '♪ SOUND ON' : '♪ SOUND OFF'; });
+            $('menuFinishBtn').addEventListener('click', () => { hide('finishScreen'); hide('hud'); screen('menuScreen'); gameState = 'menu'; });
+            $('settingLanguage').addEventListener('change', e => setLanguage(e.target.value));
+            onLanguageChange(() => { updateTrackLabels(); renderGarage(); renderTracks(); $('soundBtn').textContent = tr(soundOn ? 'hud.soundOn' : 'hud.soundOff'); });
+            $('soundBtn').addEventListener('click', () => { soundOn = !soundOn; safeSet('ur_sound', soundOn); $('soundBtn').textContent = tr(soundOn ? 'hud.soundOn' : 'hud.soundOff'); });
             $('settingSound').addEventListener('change', e => { soundOn = e.target.checked; safeSet('ur_sound', soundOn); });
             $('settingEffects').addEventListener('change', e => { effectsOn = e.target.checked; safeSet('ur_effects', effectsOn); });
             $('settingShake').addEventListener('change', e => safeSet('ur_camera_shake', e.target.checked));
             $('settingVolume').addEventListener('input', e => { $('volumeValue').textContent = Math.round(Number(e.target.value) * 100) + '%'; safeSet('ur_volume', e.target.value); });
-            $('settingQuality').addEventListener('change', e => { safeSet('ur_graphics_quality', e.target.value); showToast('그래픽 설정 저장 완료'); });
-            $('resetRecords').addEventListener('click', () => { if (!window.confirm('기록을 초기화할까?'))
+            $('settingQuality').addEventListener('change', e => { safeSet('ur_graphics_quality', e.target.value); showToast(tr('settings.qualityToast', { quality: tr(`quality.${e.target.value}`, undefined, String(e.target.value).toUpperCase()) })); });
+            $('resetRecords').addEventListener('click', () => { if (!window.confirm(tr('settings.resetConfirm')))
                 return; for (let i = 0; i < 20; i++)
                 safeSet('ur_best_track_' + i, ''); safeSet('ur_race_stats', '{}'); safeSet('ur_race_history', '[]'); openRecords(); });
             $('exportRecords').addEventListener('click', () => { const blob = new Blob([JSON.stringify({ tracks, stats: safeJson('ur_race_stats', {}), history: safeJson('ur_race_history', []) }, null, 2)], { type: 'application/json' }); const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = 'ultimate-racing-records.json'; a.click(); URL.revokeObjectURL(u); });
@@ -322,12 +332,6 @@ export function installCanvasFallback() {
                 hide('howScreen'); });
             $('recordsScreen').addEventListener('click', e => { if (e.target === $('recordsScreen'))
                 closeRecords(); });
-            $('settingsScreen').addEventListener('click', e => { if (e.target === $('settingsScreen'))
-                closeSettings(); });
-            $('trackScreen').addEventListener('click', e => { if (e.target === $('trackScreen'))
-                closeTracks(); });
-            $('garageScreen').addEventListener('click', e => { if (e.target === $('garageScreen'))
-                closeGarage(); });
             window.addEventListener('keydown', e => { const k = e.key === ' ' ? ' ' : e.key.toLowerCase(); keys[k] = true; const map = window.__UR_SETTINGS__?.read() || {}; const action = Object.keys(map).find(a => map[a] === k); if (action)
                 keys[action] = true; if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k))
                 e.preventDefault(); if (k === 'escape') {
@@ -337,14 +341,12 @@ export function installCanvasFallback() {
                     pauseRace();
                 else if ($('howScreen').style.display === 'flex')
                     hide('howScreen');
-                else if ($('settingsScreen').style.display === 'flex')
-                    closeSettings();
                 else if ($('recordsScreen').style.display === 'flex')
                     closeRecords();
-                else if ($('garageScreen').style.display === 'flex')
-                    closeGarage();
-                else if ($('trackScreen').style.display === 'flex')
-                    closeTracks();
+                else if (gameState === 'menu' && document.body.dataset.screen !== 'menu') {
+                    screen('menuScreen');
+                    updateTrackLabels();
+                }
             } });
             window.addEventListener('keyup', e => { const k = e.key === ' ' ? ' ' : e.key.toLowerCase(); keys[k] = false; const map = window.__UR_SETTINGS__?.read() || {}; const action = Object.keys(map).find(a => map[a] === k); if (action)
                 keys[action] = false; });
@@ -360,11 +362,11 @@ export function installCanvasFallback() {
         }
         window.activateUltimateRacingFallback = activate;
         window.addEventListener('error', e => { if (!window.__UR_MAIN_READY__ && !activated)
-            activate(e.message || '스크립트 초기화 오류'); });
+            activate(e.message || tr('fallback.reason.script')); });
         window.addEventListener('unhandledrejection', e => { if (!window.__UR_MAIN_READY__ && !activated)
-            activate(e.reason?.message || '초기화 거부'); });
+            activate(e.reason?.message || tr('fallback.reason.rejected')); });
         setTimeout(() => { if (!window.__UR_MAIN_READY__ && !activated)
-            activate('3D 엔진 초기화가 지연되거나 차단됨'); }, 9000);
+            activate(tr('fallback.reason.timeout')); }, 9000);
     })();
 }
 //# sourceMappingURL=CanvasFallback.js.map

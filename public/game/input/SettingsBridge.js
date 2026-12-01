@@ -1,4 +1,5 @@
 // @ts-nocheck -- preserved legacy compatibility script; typed API boundaries are defined in adjacent modules.
+import { t } from '../i18n/index.js';
 export function installSettingsBridge() {
     /* ULTIMATE RACING desktop settings bridge: shared by Next.js/Electron and browser fallback. */
     (function () {
@@ -32,7 +33,10 @@ export function installSettingsBridge() {
         const bgm = (() => { let ctx = null, bus = null, timer = null, step = 0, enabled = true, master = (localStorage.getItem('ur_sound_enabled') !== 'false' && localStorage.getItem('ur_sound') !== 'false'), volume = .14, interacted = false; const melody = [0, 7, 12, 7, 3, 10, 15, 10, 0, 7, 14, 7, 5, 12, 17, 12]; const scale = [0, 2, 3, 7, 10, 12, 14, 15, 19, 22, 24, 26, 27, 31, 34, 36]; function init() { if (ctx)
             return; const AC = window.AudioContext || window.webkitAudioContext; if (!AC)
             return; ctx = new AC(); bus = ctx.createGain(); bus.gain.value = 0; bus.connect(ctx.destination); } function note(freq, when, dur, amp, type = 'triangle') { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, when); g.gain.setValueAtTime(.0001, when); g.gain.exponentialRampToValueAtTime(Math.max(.0002, amp), when + .025); g.gain.exponentialRampToValueAtTime(.0001, when + dur); o.connect(g); g.connect(bus); o.start(when); o.stop(when + dur + .04); } function tick() { if (!ctx || !enabled || !master)
-            return; const t = ctx.currentTime + .035; const n = scale[melody[step % melody.length]]; note(110 * Math.pow(2, n / 12), t, .20, .018, 'triangle'); if (step % 2 === 0)
+            return; const t = ctx.currentTime + .035; const degree = melody[step % melody.length]; const n = scale[degree % scale.length] + (degree >= scale.length ? 36 : 0); if (!Number.isFinite(n)) {
+            step++;
+            return;
+        } note(110 * Math.pow(2, n / 12), t, .20, .018, 'triangle'); if (step % 2 === 0)
             note(55 * Math.pow(2, Math.floor(n / 12)), t, .34, .025, 'sine'); step++; } function apply() { if (!ctx || !bus)
             return; const target = enabled && master ? volume : 0; bus.gain.setTargetAtTime(target, ctx.currentTime, .18); } function start() { if (!interacted || !enabled || !master || timer)
             return; init(); if (!ctx)
@@ -59,7 +63,7 @@ export function installSettingsBridge() {
         document.getElementById('settingSound')?.addEventListener('change', e => bgm.setMaster(e.target.checked));
         document.getElementById('settingVolume')?.addEventListener('input', e => bgm.setVolume(Number(e.target.value) * .19));
         document.getElementById('soundBtn')?.addEventListener('click', () => setTimeout(() => { const enabled = localStorage.getItem('ur_sound_enabled') !== 'false' && localStorage.getItem('ur_sound') !== 'false'; bgm.setMaster(enabled); }, 0));
-        document.getElementById('exportErrorLog')?.addEventListener('click', () => { const rows = window.__UR_ERROR_LOG__ || []; const blob = new Blob([JSON.stringify({ game: 'ULTIMATE RACING', version: '2.2.1', exportedAt: new Date().toISOString(), errors: rows }, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'ultimate-racing-error-log.json'; a.click(); URL.revokeObjectURL(url); });
+        document.getElementById('exportErrorLog')?.addEventListener('click', () => { const rows = window.__UR_ERROR_LOG__ || []; const blob = new Blob([JSON.stringify({ game: 'ULTIMATE RACING', version: '2.2.2', exportedAt: new Date().toISOString(), errors: rows }, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'ultimate-racing-error-log.json'; a.click(); URL.revokeObjectURL(url); });
         window.__UR_RENDER_ACHIEVEMENTS__ = () => { let stats = {}; try {
             stats = JSON.parse(localStorage.getItem('ur_race_stats') || '{}');
         }
@@ -69,9 +73,9 @@ export function installSettingsBridge() {
                     records++;
             }
             catch { }
-        } ; const items = [['첫 완주', '레이스 1회 완주', Number(stats.races || 0) >= 1], ['레이싱 베테랑', '레이스 10회 완주', Number(stats.races || 0) >= 10], ['첫 우승', 'AI 그랑프리 우승', Number(stats.wins || 0) >= 1], ['포디엄 피니시', 'AI 그랑프리 TOP 3', Number(stats.podiums || 0) >= 1], ['기록 수집가', '서로 다른 트랙 5개 기록', records >= 5], ['월드 투어', '20개 트랙 모두 기록 등록', records >= 20]]; return items.map(([name, desc, ok]) => `<div class="achievement-card ${ok ? 'unlocked' : 'locked'}"><b>${ok ? '✦' : '◇'} ${name}</b><small>${desc} · ${ok ? '달성 완료' : '잠김'}</small></div>`).join(''); };
+        } ; const items = [[t('ach.firstFinish'), t('ach.firstFinishDesc'), Number(stats.races || 0) >= 1], [t('ach.veteran'), t('ach.veteranDesc'), Number(stats.races || 0) >= 10], [t('ach.firstWin'), t('ach.firstWinDesc'), Number(stats.wins || 0) >= 1], [t('ach.podium'), t('ach.podiumDesc'), Number(stats.podiums || 0) >= 1], [t('ach.collector'), t('ach.collectorDesc'), records >= 5], [t('ach.worldTour'), t('ach.worldTourDesc'), records >= 20]]; return items.map(([name, desc, ok]) => `<div class="achievement-card ${ok ? 'unlocked' : 'locked'}"><b>${ok ? '✦' : '◇'} ${name}</b><small>${desc} · ${ok ? t('ach.unlocked') : t('ach.locked')}</small></div>`).join(''); };
         window.__UR_SETTINGS__ = { defaults, read, pretty, refresh, get listening() { return listening; } };
-        document.querySelectorAll('[data-bind-action]').forEach(btn => btn.addEventListener('click', () => { listening = btn.dataset.bindAction; document.querySelectorAll('[data-bind-action]').forEach(b => b.classList.toggle('listening', b === btn)); btn.querySelector('kbd').textContent = '키 입력…'; }));
+        document.querySelectorAll('[data-bind-action]').forEach(btn => btn.addEventListener('click', () => { listening = btn.dataset.bindAction; document.querySelectorAll('[data-bind-action]').forEach(b => b.classList.toggle('listening', b === btn)); btn.querySelector('kbd').textContent = t('keys.pressKey'); }));
         window.addEventListener('keydown', e => {
             if (!listening)
                 return;
@@ -87,7 +91,7 @@ export function installSettingsBridge() {
             if (['r', 'c', 'f3', 'f11'].includes(k)) {
                 const toast = document.getElementById('toast');
                 if (toast) {
-                    toast.textContent = 'R / C / F3 / F11 키는 시스템 조작용으로 예약돼 있어';
+                    toast.textContent = t('keys.reserved');
                     toast.classList.add('show');
                     setTimeout(() => toast.classList.remove('show'), 1600);
                 }
@@ -106,7 +110,7 @@ export function installSettingsBridge() {
             refresh();
             const toast = document.getElementById('toast');
             if (toast) {
-                toast.textContent = '키 설정 저장 완료';
+                toast.textContent = t('keys.saved');
                 toast.classList.add('show');
                 setTimeout(() => toast.classList.remove('show'), 1400);
             }
