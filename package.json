@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
-  "description": "ULTIMATE RACING 2.2.1 — small handling & camera tuning",
+  "description": "ULTIMATE RACING 2.2.2 — UI redesign, 3D preview fix & language system",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",

@@ -1,3 +1,15 @@
+## 2.2.2 — UI Redesign, 3D Preview Fix & Language System
+
+- 3D vehicle preview fixed at the root cause: the old garage preview cloned `carVariantModels[i].root`, but every non-equipped variant root is set `visible=false` by `applyCarSelection`, so `clone(true)` copied an invisible car (blank preview for any car except the equipped one). The new `rendering/VehiclePreview.ts` clones with visibility forced on, frames the model with a `Box3` bounding box, and uses one shared WebGL context that moves between the Time Attack, Grand Prix and Garage hosts. It renders only while its host is visible (stops on screen change / tab hidden), resizes via `ResizeObserver`, handles context loss, shows a loading state and a "WebGL not supported" message, and calls `forceContextLoss()` on dispose (no context leak after repeated transitions).
+- Main menu reduced to exactly 4 entries: Time Attack, AI Grand Prix, Garage, Settings. Records are opened from Time Attack and Settings; How to drive moved into Settings.
+- New Time Attack and AI Grand Prix setup screens (car + live 3D preview + track/route + rewards), Garage with real COINS / OWNED / LOCKED / TOTAL stats from `ur_economy_v1`. Prices and unlock rules unchanged.
+- Every screen has Back and Home; Escape goes back one level.
+- i18n system (`src/game/i18n`, English + Korean). New users always start in English (browser/OS language is not detected). Language switches instantly, persists in `ur_language`, invalid values fall back to English. Existing save data is untouched.
+- AI difficulty (easy / normal / hard / expert) now persists in `ur_ai_difficulty`.
+- Fixes: BGM note frequency could become `NaN` (`SettingsBridge`), Time Attack after a Grand Prix now rebuilds the Time Attack track world, responsive layout fixes at 1024 / 1280 / 1920 widths.
+- UI styles separated into `public/game/ui.css`. No new dependencies, no engine rewrite.
+- Version metadata 2.2.1 → 2.2.2. See `docs/QA_REPORT_2.2.2_KO.md`.
+
 ## 2.2.1 — Small Handling & Camera Tuning
 
 Balance patch on top of 2.2.0. No new features, no engine restructuring, collision physics unchanged.
