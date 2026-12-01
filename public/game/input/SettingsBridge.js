@@ -59,7 +59,7 @@ export function installSettingsBridge() {
         document.getElementById('settingSound')?.addEventListener('change', e => bgm.setMaster(e.target.checked));
         document.getElementById('settingVolume')?.addEventListener('input', e => bgm.setVolume(Number(e.target.value) * .19));
         document.getElementById('soundBtn')?.addEventListener('click', () => setTimeout(() => { const enabled = localStorage.getItem('ur_sound_enabled') !== 'false' && localStorage.getItem('ur_sound') !== 'false'; bgm.setMaster(enabled); }, 0));
-        document.getElementById('exportErrorLog')?.addEventListener('click', () => { const rows = window.__UR_ERROR_LOG__ || []; const blob = new Blob([JSON.stringify({ game: 'ULTIMATE RACING', version: '2.2.0', exportedAt: new Date().toISOString(), errors: rows }, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'ultimate-racing-error-log.json'; a.click(); URL.revokeObjectURL(url); });
+        document.getElementById('exportErrorLog')?.addEventListener('click', () => { const rows = window.__UR_ERROR_LOG__ || []; const blob = new Blob([JSON.stringify({ game: 'ULTIMATE RACING', version: '2.2.1', exportedAt: new Date().toISOString(), errors: rows }, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'ultimate-racing-error-log.json'; a.click(); URL.revokeObjectURL(url); });
         window.__UR_RENDER_ACHIEVEMENTS__ = () => { let stats = {}; try {
             stats = JSON.parse(localStorage.getItem('ur_race_stats') || '{}');
         }
