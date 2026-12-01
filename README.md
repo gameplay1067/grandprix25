@@ -1,8 +1,20 @@
-# ULTIMATE RACING 2.2.0 — Input System & Engine Optimization
+# GRANDPRIX 26
+
+**현재 버전:** 2.2.3a (npm `package.json` 버전은 semver 규칙에 따라 `2.2.3-a`)  
+**이전 이름:** ULTIMATE RACING (2.2.2까지). 저장소 이름 `grandprix25`, 내부 식별자, LocalStorage 키는 호환성을 위해 그대로 유지한다.
+
+## 2.2.3a — AI Grid Expansion & Game Rebranding
+
+- AI Grand Prix 참가 차량: 플레이어 1대 + AI 25대 = 총 26대 (이전 AI 24대 / 총 25대).
+- 참가 대수는 `src/game/core/GameConfig.ts`의 `GAME_INFO.aiOpponents`(25)와 `GRID_SIZE`(26) 한 곳에서 정의하고, 엔진·그리드·HUD·UI 문구가 이 값을 사용한다.
+- 사용자 표시 이름을 GRANDPRIX 26으로 변경 (메인 메뉴 타이틀/로고, 브라우저 제목, Electron 창 제목·productName·바로가기, 설정의 게임 정보, 차고 문구).
+- 기존 저장 데이터(코인, 구매 차량, 선택 차량, 기록, 설정, 키 바인딩, 언어, GP 누적 순위)는 그대로 유지. 패키징된 Electron 앱은 기존 `ULTIMATE RACING` userData 폴더를 계속 사용한다.
+- 자세한 내용: `docs/CHANGELOG.md`, `docs/QA_REPORT_2.2.3a_KO.md`
+
+## 이전 버전 기록 (ULTIMATE RACING 2.2.0)
 
 **기반:** ULTIMATE RACING 2.0.1 업로드 원본  
-**목표 버전:** 2.2.0  
-**상태:** 2.1.0 TypeScript 기반 위에 다중 키 입력과 차량 입력 변환을 개선한 업데이트 (실제 브라우저 키보드 및 FPS 실측은 미완료)
+**상태:** 2.1.0 TypeScript 기반 위에 다중 키 입력과 차량 입력 변환을 개선한 업데이트
 
 ## 2.2.0 핵심 변경
 

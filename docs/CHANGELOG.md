@@ -1,3 +1,15 @@
+## 2.2.3a — GRANDPRIX 26: AI Grid Expansion & Game Rebranding
+
+- AI Grand Prix field: 25 AI opponents + player = 26 cars (was 24 + 1). The count lives in one place, `GAME_INFO.aiOpponents` / `GRID_SIZE` in `src/game/core/GameConfig.ts`; the AI spawn loop, start grid, HUD (`/ 26`), reward fallback position, compatibility (Canvas) mode and all UI text use it.
+- The 25th AI (`rival-25`) is built by the same `makeAICar()` as the others: unique id, its own model signature, same difficulty presets, same performance rules. No AI speed/acceleration/handling values changed.
+- Start grid: slot math moved into `aiGridSlot()` (3 per row, 12.2 m rows, player keeps slot 13). 26 cars fill 9 rows; the new car takes slot 25 (row 9, centre lane). Startup self-checks now verify 25 AI, unique AI ids, unique grid slots and distinct AI models.
+- AI Grand Prix setup shows RACE PARTICIPANTS (26 RACERS) and AI OPPONENTS (25 AI DRIVERS) from config. Menu text, final-position text and the menu footer use `{aiCount}` / `{gridSize}` placeholders.
+- Rebrand to GRANDPRIX 26: main menu title and logo, browser title, Next.js metadata, Electron window title / productName / shortcut / artifact names, Settings › Game info, garage kicker, export file names, README. Internal identifiers (`ULTIMATE_RACING_DIAGNOSTICS`, `activateUltimateRacingFallback`, `ur_*` storage keys, `appId`, npm package name, repository name) are unchanged for compatibility.
+- Save data preserved: no storage key or format changed; the GP classification gains `rival-25` on the first race. Packaged Electron builds keep using the old `ULTIMATE RACING` userData folder so LocalStorage survives the productName change.
+- Fixed the Electron 38 `console-message` handler (it read fields from the deprecated positional argument, so renderer warnings/errors were never logged); `npm run typecheck` now passes with 0 errors.
+- Diagnostics: `grid`, `standings`, `contacts` (AI–AI / player–AI contact-resolution counters) for QA.
+- Version 2.2.2 → 2.2.3a (`package.json` uses the semver form `2.2.3-a`). See `docs/QA_REPORT_2.2.3a_KO.md`.
+
 ## 2.2.2 — UI Redesign, 3D Preview Fix & Language System
 
 - 3D vehicle preview fixed at the root cause: the old garage preview cloned `carVariantModels[i].root`, but every non-equipped variant root is set `visible=false` by `applyCarSelection`, so `clone(true)` copied an invisible car (blank preview for any car except the equipped one). The new `rendering/VehiclePreview.ts` clones with visibility forced on, frames the model with a `Box3` bounding box, and uses one shared WebGL context that moves between the Time Attack, Grand Prix and Garage hosts. It renders only while its host is visible (stops on screen change / tab hidden), resizes via `ResizeObserver`, handles context loss, shows a loading state and a "WebGL not supported" message, and calls `forceContextLoss()` on dispose (no context leak after repeated transitions).

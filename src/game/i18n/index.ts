@@ -1,5 +1,5 @@
 /**
- * ULTIMATE RACING 2.2.2 — lightweight i18n runtime (no dependencies).
+ * GRANDPRIX 26 — lightweight i18n runtime (since 2.2.2) (no dependencies).
  *
  * Rules (2.2.2 spec):
  * - The first-run default language is always English. Browser/OS language is never auto-detected.
@@ -10,6 +10,7 @@
  */
 import { en, type Catalog, type MessageKey } from './locales/en.js';
 import { ko } from './locales/ko.js';
+import { GAME_INFO, GRID_SIZE } from '../core/GameConfig.js';
 
 export type { MessageKey, Catalog } from './locales/en.js';
 
@@ -80,8 +81,19 @@ export function t(key: MessageKey | (string & {}), params?: TranslationParams, f
   const active = CATALOGS[currentLanguage] as Readonly<Record<string, string>>;
   const base = en as Readonly<Record<string, string>>;
   const template = active[key] ?? base[key] ?? fallback ?? key;
-  return format(template, params);
+  return format(template, params ? { ...GLOBAL_PARAMS, ...params } : GLOBAL_PARAMS);
 }
+
+/**
+ * 2.2.3a: values every message may reference without passing them explicitly, so UI text such as
+ * "{aiCount} AI rivals · {gridSize}-car grid" always matches the real race configuration.
+ */
+const GLOBAL_PARAMS: TranslationParams = Object.freeze({
+  gameName: GAME_INFO.name,
+  version: GAME_INFO.version,
+  aiCount: GAME_INFO.aiOpponents,
+  gridSize: GRID_SIZE,
+});
 
 const RESERVED_DATASET_KEYS = new Set(['i18n', 'i18nHtml', 'i18nAttr']);
 

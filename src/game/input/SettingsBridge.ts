@@ -1,8 +1,9 @@
 // @ts-nocheck -- preserved legacy compatibility script; typed API boundaries are defined in adjacent modules.
 import { t } from '../i18n/index.js';
+import { GAME_INFO } from '../core/GameConfig.js';
 
 export function installSettingsBridge(): void {
-/* ULTIMATE RACING desktop settings bridge: shared by Next.js/Electron and browser fallback. */
+/* GRANDPRIX 26 desktop settings bridge: shared by Next.js/Electron and browser fallback. */
 (function(){
   const defaults={accelerate:'w',brake:'s',left:'a',right:'d',drift:' ',nitro:'shift'};
   const labels={space:'SPACE',shift:'SHIFT',control:'CTRL',alt:'ALT',arrowup:'↑',arrowdown:'↓',arrowleft:'←',arrowright:'→',' ':'SPACE'};
@@ -19,7 +20,7 @@ export function installSettingsBridge(): void {
   document.getElementById('settingSound')?.addEventListener('change',e=>bgm.setMaster(e.target.checked));
   document.getElementById('settingVolume')?.addEventListener('input',e=>bgm.setVolume(Number(e.target.value)*.19));
   document.getElementById('soundBtn')?.addEventListener('click',()=>setTimeout(()=>{const enabled=localStorage.getItem('ur_sound_enabled')!=='false'&&localStorage.getItem('ur_sound')!=='false';bgm.setMaster(enabled)},0));
-  document.getElementById('exportErrorLog')?.addEventListener('click',()=>{const rows=window.__UR_ERROR_LOG__||[];const blob=new Blob([JSON.stringify({game:'ULTIMATE RACING',version:'2.2.2',exportedAt:new Date().toISOString(),errors:rows},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ultimate-racing-error-log.json';a.click();URL.revokeObjectURL(url)});
+  document.getElementById('exportErrorLog')?.addEventListener('click',()=>{const rows=window.__UR_ERROR_LOG__||[];const blob=new Blob([JSON.stringify({game:GAME_INFO.name,version:GAME_INFO.version,exportedAt:new Date().toISOString(),errors:rows},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='grandprix26-error-log.json';a.click();URL.revokeObjectURL(url)});
   window.__UR_RENDER_ACHIEVEMENTS__=()=>{let stats={};try{stats=JSON.parse(localStorage.getItem('ur_race_stats')||'{}')}catch{};let records=0;for(let i=0;i<20;i++){try{if(Number(localStorage.getItem('ur_best_track_'+i)||0)>0)records++}catch{}};const items=[[t('ach.firstFinish'),t('ach.firstFinishDesc'),Number(stats.races||0)>=1],[t('ach.veteran'),t('ach.veteranDesc'),Number(stats.races||0)>=10],[t('ach.firstWin'),t('ach.firstWinDesc'),Number(stats.wins||0)>=1],[t('ach.podium'),t('ach.podiumDesc'),Number(stats.podiums||0)>=1],[t('ach.collector'),t('ach.collectorDesc'),records>=5],[t('ach.worldTour'),t('ach.worldTourDesc'),records>=20]];return items.map(([name,desc,ok])=>`<div class="achievement-card ${ok?'unlocked':'locked'}"><b>${ok?'✦':'◇'} ${name}</b><small>${desc} · ${ok?t('ach.unlocked'):t('ach.locked')}</small></div>`).join('')};
   window.__UR_SETTINGS__={defaults,read,pretty,refresh,get listening(){return listening}};
   document.querySelectorAll('[data-bind-action]').forEach(btn=>btn.addEventListener('click',()=>{listening=btn.dataset.bindAction;document.querySelectorAll('[data-bind-action]').forEach(b=>b.classList.toggle('listening',b===btn));btn.querySelector('kbd').textContent=t('keys.pressKey');}));

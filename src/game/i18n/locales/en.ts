@@ -1,5 +1,5 @@
 /**
- * English catalog — the base language of ULTIMATE RACING.
+ * English catalog — the base language of GRANDPRIX 26.
  * Every key defined here must exist in every other locale (enforced by the `Catalog` type).
  * Placeholders use `{name}` syntax and are filled by `t(key, params)`.
  */
@@ -29,18 +29,20 @@ export const en = {
   'boot.timeout': '3D engine initialization was delayed or blocked',
 
   // Main menu
+  'brand.name': '{gameName}',
+  'menu.footNote': 'v{version} · 20 TRACKS · 20 VEHICLES · {aiCount} AI',
   'menu.aria': 'Main menu',
   'menu.tagline': 'ARCADE MOTORSPORT EXPERIENCE',
   'menu.eyebrow': '20 circuits · 20 cars · one racing obsession',
-  'menu.title1': 'Ultimate',
-  'menu.title2': 'Racing.',
+  'menu.title1': 'GRANDPRIX',
+  'menu.title2': '26',
   'menu.intro': 'Pick a mode and hit the road. Drift through corners, charge your nitro and chase your best time.',
   'menu.currentCar': 'Current car',
   'menu.ta.title': 'Time Attack',
   'menu.ta.desc': 'Solo run on one circuit. Beat your personal best.',
   'menu.ta.meta': 'TRACK {no} · {name}',
   'menu.gp.title': 'AI Grand Prix',
-  'menu.gp.desc': 'Race 24 AI rivals across 2–20 back-to-back circuits.',
+  'menu.gp.desc': 'Race {aiCount} AI rivals across 2–20 back-to-back circuits.',
   'menu.gp.meta': '{count} TRACKS · {difficulty} · ROUND {round}/10',
   'menu.garage.title': 'Garage',
   'menu.garage.desc': 'Browse, buy and equip your cars.',
@@ -126,8 +128,10 @@ export const en = {
   'gp.aiMode.ghost': 'GHOST MODE · no car-to-car collisions',
   'gp.aiHint.normal': 'Normal Mode: real collisions between you and the AI cars.',
   'gp.aiHint.ghost': 'Ghost Mode: only car-to-car collisions are off. Road edges and course limits still apply.',
-  'gp.opponents': 'Opponents',
-  'gp.opponentsValue': '24 AI rivals · 25-car grid',
+  'gp.participants': 'Race participants',
+  'gp.participantsValue': '{gridSize} RACERS',
+  'gp.aiOpponents': 'AI opponents',
+  'gp.aiOpponentsValue': '{aiCount} AI DRIVERS',
   'gp.route': 'AI-selected route',
   'gp.routeSummary': '{count} tracks · ~{count} min · no repeats',
   'gp.shuffle': 'Reshuffle route',
@@ -145,7 +149,7 @@ export const en = {
   'gp.start': 'Start Grand Prix',
 
   // Garage
-  'garage.kicker': 'ULTIMATE RACING · VEHICLE DIVISION',
+  'garage.kicker': '{gameName} · VEHICLE DIVISION',
   'garage.title': 'Garage',
   'garage.coins': 'COINS',
   'garage.owned': 'OWNED CARS',
@@ -189,6 +193,8 @@ export const en = {
   'settings.section.display': 'Graphics & display',
   'settings.section.controls': 'Controls',
   'settings.section.data': 'Records & data',
+  'settings.about': 'Game info',
+  'settings.aboutValue': '{gameName} · version {version} · {gridSize}-car Grand Prix',
   'settings.language': 'Language',
   'settings.languageDesc': 'Applies instantly and is saved on this device.',
   'settings.sound': 'Game sound',
@@ -291,7 +297,7 @@ export const en = {
   'finish.taMessage': 'You completed {track}.',
   'finish.gpTimeLabel': 'Total race time · {count} tracks',
   'finish.taTimeLabel': 'Final course time',
-  'finish.gpPosition': 'FINAL POSITION {position} / 25 · {difficulty}',
+  'finish.gpPosition': 'FINAL POSITION {position} / {gridSize} · {difficulty}',
   'finish.newBest': 'NEW PERSONAL BEST ✦',
   'finish.personalBest': 'PERSONAL BEST {time}',
   'finish.classification': 'FINAL CLASSIFICATION · ACTUAL RESULTS',
@@ -362,11 +368,11 @@ export const en = {
   'fallback.newBest': 'New personal best',
   'fallback.activeToast': 'Running in web compatibility mode · menus and racing still work',
   'fallback.canvasUnsupported': 'Canvas 2D is not available in this browser. Please reopen the game in the latest Chrome or Edge.',
-  'fallback.gpToast': '24 AI cars on the grid · 25-car race',
+  'fallback.gpToast': '{aiCount} AI cars on the grid · {gridSize}-car race',
   'fallback.taToast': 'Time Attack ready',
   'fallback.gpTitle': 'Finished {position}',
   'fallback.taTitle': 'Time Attack complete',
-  'fallback.gpMessage': '{position} of 25 · {laps} laps completed',
+  'fallback.gpMessage': '{position} of {gridSize} · {laps} laps completed',
   'fallback.taMessage': 'You completed one lap of the circuit.',
   'fallback.gpTimeLabel': 'Race time',
   'fallback.taTimeLabel': 'Lap time',

@@ -1,7 +1,8 @@
 // @ts-nocheck -- preserved legacy compatibility script; typed API boundaries are defined in adjacent modules.
 import { t as tr, getLanguage, setLanguage, onLanguageChange } from '../i18n/index.js';
+import { GAME_INFO } from '../core/GameConfig.js';
 export function installCanvasFallback() {
-    /* ULTIMATE RACING boot guard + playable Canvas compatibility mode.
+    /* GRANDPRIX 26 boot guard + playable Canvas compatibility mode.
        This is activated when file:// module loading, the CDN, or WebGL initialization is blocked. */
     (function () {
         'use strict';
@@ -77,7 +78,7 @@ export function installCanvasFallback() {
         function closeRecords() { hide('recordsScreen'); }
         function openSettings() { screen('settingsScreen'); $('settingLanguage').value = getLanguage(); $('settingSound').checked = soundOn; $('settingMusic').checked = safeGet('ur_music_enabled', 'true') !== 'false'; $('settingEffects').checked = effectsOn; $('settingShake').checked = safeGet('ur_camera_shake', 'true') !== 'false'; $('settingVolume').value = safeGet('ur_volume', '0.75'); $('volumeValue').textContent = Math.round(Number($('settingVolume').value) * 100) + '%'; $('settingQuality').value = safeGet('ur_graphics_quality', 'normal'); window.__UR_SETTINGS__?.refresh(); }
         function closeSettings() { screen('menuScreen'); }
-        function startRace(nextMode) { mode = nextMode; laps = mode === 'timeattack' ? 1 : Math.max(2, Math.min(20, Number(document.getElementById('gpTrackCount')?.value || 3) || 3)); elapsed = 0; playerProgress = 0; playerSpeed = 0; lane = 0; nitro = .35; boost = 0; carVisualAngle = 0; ai = Array.from({ length: 24 }, (_, i) => ({ name: `AI-${String(i + 1).padStart(2, '0')}`, progress: -(i % 6) * 9 - Math.floor(i / 6) * 18, speed: 65 + (i % 7) * 3.4, variation: .94 + (i % 9) * .016, lane: (i % 5 - 2) * 2.5, finished: false })); screen(null); hide('recordsScreen'); hide('finishScreen'); hide('pauseScreen'); show('hud', 'block'); show('soundBtn', 'block'); $('soundBtn').textContent = tr(soundOn ? 'hud.soundOn' : 'hud.soundOff'); gameState = 'countdown'; countdown = 3.8; $('countdown').style.display = 'flex'; $('countdown').textContent = '3'; $('raceStatusLabel').textContent = mode === 'grandprix' ? tr('hud.position') : tr('mode.ta'); $('positionSuffix').textContent = mode === 'grandprix' ? '/ 25' : '/ --'; $('hudCarName').textContent = cars[selectedCar][0].split(' ')[0]; $('bestTime').textContent = safeGet('ur_best_track_' + selectedTrack, '--:--.---'); showToast(tr(mode === 'grandprix' ? 'fallback.gpToast' : 'fallback.taToast')); }
+        function startRace(nextMode) { mode = nextMode; laps = mode === 'timeattack' ? 1 : Math.max(2, Math.min(20, Number(document.getElementById('gpTrackCount')?.value || 3) || 3)); elapsed = 0; playerProgress = 0; playerSpeed = 0; lane = 0; nitro = .35; boost = 0; carVisualAngle = 0; ai = Array.from({ length: GAME_INFO.aiOpponents }, (_, i) => ({ name: `AI-${String(i + 1).padStart(2, '0')}`, progress: -(i % 6) * 9 - Math.floor(i / 6) * 18, speed: 65 + (i % 7) * 3.4, variation: .94 + (i % 9) * .016, lane: (i % 5 - 2) * 2.5, finished: false })); screen(null); hide('recordsScreen'); hide('finishScreen'); hide('pauseScreen'); show('hud', 'block'); show('soundBtn', 'block'); $('soundBtn').textContent = tr(soundOn ? 'hud.soundOn' : 'hud.soundOff'); gameState = 'countdown'; countdown = 3.8; $('countdown').style.display = 'flex'; $('countdown').textContent = '3'; $('raceStatusLabel').textContent = mode === 'grandprix' ? tr('hud.position') : tr('mode.ta'); $('positionSuffix').textContent = mode === 'grandprix' ? '/ 25' : '/ --'; $('hudCarName').textContent = cars[selectedCar][0].split(' ')[0]; $('bestTime').textContent = safeGet('ur_best_track_' + selectedTrack, '--:--.---'); showToast(tr(mode === 'grandprix' ? 'fallback.gpToast' : 'fallback.taToast')); }
         function pauseRace() { if (gameState === 'racing') {
             gameState = 'paused';
             show('pauseScreen');
@@ -358,7 +359,7 @@ export function installCanvasFallback() {
             gameState = 'menu';
             raf = requestAnimationFrame(frame);
             window.ULTIMATE_RACING_DIAGNOSTICS = { status: 'COMPATIBILITY MODE', mode: '2D canvas fallback', tracks: 20, cars: 10, ai: 24 };
-            console.warn('ULTIMATE RACING compatibility mode:', reason || '3D runtime unavailable');
+            console.warn(`${GAME_INFO.name} compatibility mode:`, reason || '3D runtime unavailable');
         }
         window.activateUltimateRacingFallback = activate;
         window.addEventListener('error', e => { if (!window.__UR_MAIN_READY__ && !activated)
