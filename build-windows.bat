@@ -2,7 +2,7 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 echo ==============================================
-echo ULTIMATE RACING - Windows EXE Builder
+echo GRANDPRIX 26 - Windows EXE Builder
  echo ==============================================
 where node >nul 2>nul || (echo [ERROR] Node.js 20 or newer is required.& pause & exit /b 1)
 for /f "tokens=1 delims=v" %%v in ('node -v') do set NODE_VERSION=%%v

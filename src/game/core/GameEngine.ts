@@ -18,6 +18,6 @@ export async function startGameEngine(): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     window.activateUltimateRacingFallback?.(message);
-    console.error('[ULTIMATE RACING] Engine startup failed:', error);
+    console.error('[GRANDPRIX 26] Engine startup failed:', error);
   }
 }

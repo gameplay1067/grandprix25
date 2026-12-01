@@ -1,5 +1,5 @@
 /**
- * ULTIMATE RACING 2.2.2 — lightweight i18n runtime (no dependencies).
+ * GRANDPRIX 26 — lightweight i18n runtime (since 2.2.2) (no dependencies).
  *
  * Rules (2.2.2 spec):
  * - The first-run default language is always English. Browser/OS language is never auto-detected.
@@ -10,6 +10,7 @@
  */
 import { en } from './locales/en.js';
 import { ko } from './locales/ko.js';
+import { GAME_INFO, GRID_SIZE } from '../core/GameConfig.js';
 export const LANGUAGE_STORAGE_KEY = 'ur_language';
 export const DEFAULT_LANGUAGE = 'en';
 /** Register new languages here (and add a `locales/<code>.ts` typed as `Catalog`). */
@@ -63,8 +64,18 @@ export function t(key, params, fallback) {
     const active = CATALOGS[currentLanguage];
     const base = en;
     const template = active[key] ?? base[key] ?? fallback ?? key;
-    return format(template, params);
+    return format(template, params ? { ...GLOBAL_PARAMS, ...params } : GLOBAL_PARAMS);
 }
+/**
+ * 2.2.3a: values every message may reference without passing them explicitly, so UI text such as
+ * "{aiCount} AI rivals · {gridSize}-car grid" always matches the real race configuration.
+ */
+const GLOBAL_PARAMS = Object.freeze({
+    gameName: GAME_INFO.name,
+    version: GAME_INFO.version,
+    aiCount: GAME_INFO.aiOpponents,
+    gridSize: GRID_SIZE,
+});
 const RESERVED_DATASET_KEYS = new Set(['i18n', 'i18nHtml', 'i18nAttr']);
 /** `data-i18n-count="5"` → `{ count: '5' }` so static markup can use placeholders. */
 function datasetParams(element) {

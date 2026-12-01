@@ -1,4 +1,4 @@
-/* ULTIMATE RACING 2.2.2 — menu, setup screens, garage, settings and shared 3D preview.
+/* GRANDPRIX 26 (UI since 2.2.2) — menu, setup screens, garage, settings and shared 3D preview.
    Loaded after game.css; rules here intentionally override the 2.2.1 menu/garage layout. */
 :root{--ur-panel:rgba(6,14,27,.84);--ur-panel-2:rgba(11,24,42,.9);--ur-line:rgba(145,210,255,.17);--ur-line-hot:rgba(65,229,255,.6);--ur-gold:#ffd166;--ur-green:#6df0bc;--ur-red:#ff6f8e;--ur-radius:2px}
 

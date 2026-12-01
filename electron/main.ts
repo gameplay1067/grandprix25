@@ -5,6 +5,10 @@ import fs from 'node:fs';
 
 interface ResolutionRequest { readonly width?: number; readonly height?: number; }
 interface DesktopLogRequest { readonly level?: string; readonly payload?: unknown; }
+// 2.2.3a rebrand: the display name is now GRANDPRIX 26, but a packaged app's userData folder is derived from
+// productName. Keep the pre-rename folder so LocalStorage saves (coins, cars, records, settings) are preserved.
+const LEGACY_PACKAGED_USER_DATA_DIR = 'ULTIMATE RACING';
+if (app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), LEGACY_PACKAGED_USER_DATA_DIR));
 protocol.registerSchemesAsPrivileged([{ scheme: 'ur', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
 const DEFAULT_SIZE = Object.freeze({ width: 1600, height: 900 });
@@ -33,7 +37,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#050914',
     autoHideMenuBar: true,
-    title: 'ULTIMATE RACING',
+    title: 'GRANDPRIX 26',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -48,8 +52,9 @@ function createWindow(): void {
     if (url.startsWith('https://')) void shell.openExternal(url);
     return { action: 'deny' };
   });
-  mainWindow.webContents.on('console-message', (_event, details) => {
-    if (details.level >= 2) {
+  // Electron 38: the first argument carries the message details (the positional level/message arguments are deprecated).
+  mainWindow.webContents.on('console-message', details => {
+    if (details.level === 'warning' || details.level === 'error') {
       writeLog('renderer-console', { level: details.level, message: details.message, line: details.lineNumber });
     }
   });

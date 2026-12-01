@@ -1,5 +1,5 @@
 /**
- * ULTIMATE RACING 2.2.2 — shared vehicle preview renderer.
+ * GRANDPRIX 26 — shared vehicle preview renderer (since 2.2.2).
  *
  * Root causes fixed (2.2.1 garage preview):
  * 1. Each player-car variant root is kept in the main scene with `visible=false` unless it is the

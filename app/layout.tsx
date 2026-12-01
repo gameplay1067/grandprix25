@@ -3,9 +3,9 @@ import './globals.css';
 import { LanguageProvider } from '../src/components/LanguageProvider';
 
 export const metadata: Metadata = {
-  title: 'ULTIMATE RACING',
+  title: 'GRANDPRIX 26',
   description: 'Arcade racing game desktop edition',
-  applicationName: 'ULTIMATE RACING',
+  applicationName: 'GRANDPRIX 26',
 };
 
 export const viewport: Viewport = {

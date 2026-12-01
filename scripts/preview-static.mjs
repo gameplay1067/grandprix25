@@ -45,5 +45,5 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`ULTIMATE RACING static preview: http://127.0.0.1:${port}`);
+  console.log(`GRANDPRIX 26 static preview: http://127.0.0.1:${port}`);
 });

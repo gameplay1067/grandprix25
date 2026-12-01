@@ -8,3 +8,17 @@ export const GAME_CONFIG = Object.freeze({
   rendererHighPixelRatio: 1.8,
   rendererLowPixelRatio: 1,
 });
+
+/**
+ * 2.2.3a: user-facing game identity and Grand Prix field size.
+ * Internal identifiers (storage keys, `ULTIMATE_RACING_DIAGNOSTICS`, CSS/JS ids) intentionally keep their old names
+ * so existing saves and integrations stay compatible.
+ */
+export const GAME_INFO = Object.freeze({
+  name: 'GRANDPRIX 26',
+  version: '2.2.3a',
+  /** AI opponents in an AI Grand Prix. The player is added on top of this. */
+  aiOpponents: 25,
+});
+/** Total cars on a Grand Prix grid (player + AI). */
+export const GRID_SIZE = GAME_INFO.aiOpponents + 1;

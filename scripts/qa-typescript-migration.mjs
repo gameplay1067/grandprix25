@@ -12,13 +12,25 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.2', () => assert.equal(JSON.parse(read('public/version.json')).version, '2.2.2'));
+check('version metadata is 2.2.3a', () => {
+  const version = JSON.parse(read('public/version.json'));
+  assert.equal(version.version, '2.2.3a');
+  assert.equal(version.name, 'GRANDPRIX 26');
+  assert.equal(JSON.parse(read('package.json')).version, '2.2.3-a', 'npm needs semver; 2.2.3a is displayed in game');
+});
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
   assert.equal((source.match(/\{name:'/g) ?? []).length, 20);
 });
 check('20 vehicle entries are preserved', () => assert.equal((read('src/game/vehicles/CarData.ts').match(/\{id:'UR-X\d{2}'/g) ?? []).length, 20));
-check('24 AI opponents remain configured', () => assert.match(read('src/game/runtime/MainEngine.ts'), /for\(let i=0;i<24;i\+\+\)aiCars\.push\(makeAICar\(i\)\)/));
+check('25 AI opponents are configured from GAME_INFO (26-car grid)', () => {
+  const config = read('src/game/core/GameConfig.ts');
+  assert.match(config, /aiOpponents:\s*25\b/);
+  assert.match(config, /GRID_SIZE = GAME_INFO\.aiOpponents \+ 1/);
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /for\(let i=0;i<AI_OPPONENT_COUNT;i\+\+\)aiCars\.push\(makeAICar\(i\)\)/);
+  assert.doesNotMatch(engine, /i<24;|'\/ 25'|\|\|25\)/, 'no leftover 24/25 field-size literals');
+});
 check('HTML uses a single external module entry', () => {
   const html = read('public/game/index.html');
   assert.match(html, /<script type="module" src="\.\/main\.js"><\/script>/);
@@ -162,6 +174,36 @@ check('2.2.2 every setup screen offers Back and Home', () => {
     assert.match(section, /data-nav="back"/, `${id} back`);
     assert.match(section, /data-nav="home"/, `${id} home`);
   }
+});
+
+// ---------- 2.2.3a GRANDPRIX 26 checks ----------
+check('2.2.3a grid uses one helper for unique slots and every AI car', () => {
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /function aiGridSlot\(i\)\{return i>=GRID_PLAYER_SLOT\?i\+1:i\}/);
+  assert.match(engine, /for\(let i=0;i<aiCars\.length;i\+\+\)\{const slot=aiGridSlot\(i\)/);
+  assert.match(engine, /uniqueAiIds:new Set\(aiCars\.map\(r=>r\.id\)\)\.size===aiCars\.length/);
+  // 26 slots in 3 columns: 9 rows, player at slot 13, all slots distinct.
+  const slots = new Set([13]); for (let i = 0; i < 25; i++) slots.add(i >= 13 ? i + 1 : i);
+  assert.equal(slots.size, 26); assert.equal(Math.max(...slots), 25);
+});
+check('2.2.3a field-size text comes from config placeholders, not literals', () => {
+  for (const file of ['src/game/i18n/locales/en.ts', 'src/game/i18n/locales/ko.ts']) {
+    const text = read(file);
+    assert.doesNotMatch(text, /\b24 AI|AI 24|\/ 25\b|of 25\b|25-car|25대/, file);
+    for (const key of ['gp.participantsValue', 'gp.aiOpponentsValue', 'finish.gpPosition']) assert.match(text, new RegExp(`'${key.replace('.', '\\.')}': '[^']*\\{(gridSize|aiCount)\\}`), `${file} ${key}`);
+  }
+  assert.match(read('src/game/i18n/index.ts'), /aiCount: GAME_INFO\.aiOpponents/);
+});
+check('2.2.3a user-facing name is GRANDPRIX 26; storage keys unchanged', () => {
+  for (const file of ['public/game/index.html', 'app/layout.tsx', 'src/components/GameCanvas.tsx', 'electron/main.ts', 'src/game/i18n/locales/en.ts', 'src/game/i18n/locales/ko.ts']) {
+    assert.doesNotMatch(read(file).replace(/LEGACY_PACKAGED_USER_DATA_DIR = 'ULTIMATE RACING'/, ''), /ULTIMATE RACING/, file);
+  }
+  assert.match(read('public/game/index.html'), /<title>GRANDPRIX 26<\/title>/);
+  assert.equal(JSON.parse(read('package.json')).build.productName, 'GRANDPRIX 26');
+  const engine = read('src/game/runtime/MainEngine.ts');
+  for (const key of ['ur_economy_v1', 'ur_selected_car', 'ur_selected_track', 'ur_gp_classification_v1']) assert.ok(engine.includes(key), key);
+  assert.match(read('src/game/i18n/index.ts'), /LANGUAGE_STORAGE_KEY = 'ur_language'/);
+  assert.match(read('electron/main.ts'), /app\.setPath\('userData'/, 'packaged Electron keeps the legacy userData folder');
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);

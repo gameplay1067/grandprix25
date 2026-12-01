@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.2",
+  "version": "2.2.3-a",
   "private": true,
-  "description": "ULTIMATE RACING 2.2.2 — UI redesign, 3D preview fix & language system",
+  "description": "GRANDPRIX 26 2.2.3a — 25 AI rivals (26-car grid) and GRANDPRIX 26 branding",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",
@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "com.ultimateracing.desktop",
-    "productName": "ULTIMATE RACING",
+    "productName": "GRANDPRIX 26",
     "asar": true,
     "directories": {
       "output": "release"
@@ -57,7 +57,7 @@
           ]
         }
       ],
-      "artifactName": "ULTIMATE-RACING-Setup-${version}.${ext}",
+      "artifactName": "GRANDPRIX-26-Setup-${version}.${ext}",
       "requestedExecutionLevel": "asInvoker"
     },
     "nsis": {
@@ -65,10 +65,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "ULTIMATE RACING"
+      "shortcutName": "GRANDPRIX 26"
     },
     "portable": {
-      "artifactName": "ULTIMATE-RACING-Portable-${version}.${ext}"
+      "artifactName": "GRANDPRIX-26-Portable-${version}.${ext}"
     }
   },
   "engines": {
