@@ -9,9 +9,46 @@ Dates come from verifiable records only:
 - 1.1.0–1.3.0: the dates already recorded in this file.
 - Versions without a verifiable date are left undated. They predate the GitHub repository (the project was imported at 2.1.0 on 2026-11-30).
 
-## [Unreleased] — Rally Car Redesign & Documentation Cleanup
+## [2.2.4] — Unreleased — Rally Realism, Speed-Based Drift & Secret Coin Producer
+
+The date is added when the pull request is merged. 2.2.4 also ships the rally redesign that was merged to `main` without a version number (PR #9, 2026-12-01). It is listed at the end of this entry.
+
+### Added
+- AI Grand Prix uses a wider road: 28.6 m instead of 25.5 m (+12%), so the 26-car field has room for side-by-side driving and overtaking.
+  - Time Attack keeps 25.5 m.
+  - The width is a per-mode setting (`GAME_CONFIG.grandPrixRoadWidth`, `roadWidthForMode()`) passed into the one shared track generator. Track data is not duplicated and track shapes and corners are unchanged.
+  - The road surface, edge lines, guardrails, start line, gantry, tunnels, scenery clearance and the lane/edge collision limits all read the same value, so they always match.
+  - Entering an AI Grand Prix builds the wide road. Returning to the menu or starting Time Attack rebuilds the normal road, so no width carries over between modes.
+- A hidden coin balance editor ("secret coin producer").
+  - It edits the real `ur_economy_v1` balance: add, subtract or set, with before/after display and input validation.
+  - Its texts are fixed English strings. It does not change the visible menus.
+  - Logic lives in `src/game/systems/SecretCoinProducer.ts`.
+- Diagnostics: `road`, `handling` and `coins` for QA.
 
 ### Changed
+- Realistic rally proportions.
+  - The rendered body is 24% narrower (`BODY_WIDTH_SCALE = 0.76`). Body length:width went from about 1.6:1 to about 2.1:1.
+  - The wheelbase is longer (wheels at 40% / 41% of the car length instead of 35% / 36%), so the overhangs are shorter.
+  - The greenhouse is longer (`CABIN_LENGTH_SCALE = 1.42`).
+  - Front and rear bumpers, splitters and lamp pods are narrower, so the nose and tail no longer look blunt or wide.
+  - Door mirrors were added.
+  - The wheel track ratio was re-tuned so tyres sit flush with the arches.
+  - Per-car widths, lengths, cabins, kits, wings and archetypes are kept, so every car keeps its own silhouette. Player and AI cars use the same proportions.
+- The collision envelope (`vehicleEnvelope`) uses the same scaled body width, so the hit box shrinks with the model. Stats, prices, purchases and the collision mass used for handling (`racerCollisionMass`) are unchanged.
+- Speed-based steering and drift. The curves are in `src/game/physics/DriftSystem.ts` and are tuned independently with smoothstep control points.
+  - Steering yaw rate is 0 at standstill, so the car cannot spin in place. It is highest at very low and low speed, for a tight radius and sharp response, and drops to a flat, stable value at high speed. Response is quicker at low speed and smoother at high speed.
+  - Drift body angle follows the actual travel speed: about 0.10 rad at 10 m/s, 0.36 rad at 42 m/s and 0.53–0.56 rad near top speed. It grows and shrinks continuously with speed.
+  - The angle is rate-limited (1.35 rad/s while drifting, 1.1 rad/s on recovery), which prevents snap rotation and keeps it independent of frame rate.
+  - Drift slip, the sideways travel, scales with speed, so a low-speed drift does not crab sideways. Slip is released more slowly when a drift ends, which keeps the inertia.
+  - Extra yaw authority during a drift is small at low speed (×1.18) and full at high speed (×1.45).
+  - AI drift angles use the same speed curve (×0.92), so player and AI cars look alike.
+
+### Unchanged
+- Time Attack road width, track shapes, the 26-car grid, AI logic and difficulty, Ghost Mode, nitro and the drift gauge, input bindings, rewards and prices, and save keys.
+
+### Rally Car Redesign (PR #9, merged 2026-12-01, first released in 2.2.4)
+
+#### Changed
 - All 20 player cars and all 25 AI cars get a rally-inspired body kit (`src/game/vehicles/RallyKit.ts`). The kit adds:
   - wheel-arch flares and a wider visual wheel stance
   - rally front bumpers and underbody skid plates
@@ -26,14 +63,14 @@ Dates come from verifiable records only:
 - README rewritten as a player-facing game introduction. Developer notes are kept in a shorter section.
 - CHANGELOG reorganised: newest first, one entry per version, Added / Changed / Fixed / Performance sections, and verifiable dates only.
 
-### Fixed
+#### Fixed
 - AI car hulls were placed 0.76 units too high and covered the cabin, so rivals looked like flat slabs. They now sit on the chassis like the player car.
 
-### Performance
+#### Performance
 - The static meshes of each AI car (body pieces and kit parts) are merged into one mesh per material. Draw calls per frame stay at the previous level even with the extra parts. Geometry rises by about 12k triangles per frame at the 26-car start. See the PR for measurements.
 
-### Unchanged
-- Visual only: performance values, collision envelopes (`vehicleEnvelope`), physics, AI logic, economy, save data and controls are not modified.
+#### Unchanged
+- Visual only at the time: performance values, collision envelopes, physics, AI logic, economy, save data and controls were not modified. The 2.2.4 proportion change above later scaled the collision envelope with the narrower body.
 
 ## [2.2.3a] — 2026-12-01 — GRANDPRIX 26: AI Grid Expansion & Game Rebranding
 

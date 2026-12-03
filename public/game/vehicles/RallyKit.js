@@ -7,7 +7,8 @@ export const RALLY_ARCHETYPE = Object.freeze({
     'UR-X16': 'power', 'UR-X17': 'classic', 'UR-X18': 'speed', 'UR-X19': 'agile', 'UR-X20': 'classic'
 });
 export function rallyArchetypeFor(id) { return RALLY_ARCHETYPE[id] || 'classic'; }
-const TRACK_RATIO = { speed: .42, power: .45, agile: .43, classic: .44 };
+// 2.2.4: tuned for the narrower BODY_WIDTH_SCALE body so the tyre face sits flush with the arch (not buried, not poking out).
+const TRACK_RATIO = { speed: .425, power: .45, agile: .435, classic: .44 };
 /** Half track width of the visual wheels (wider rally stance). Visual only. */
 export function rallyTrackHalfWidth(archetype, width) { return width * TRACK_RATIO[archetype]; }
 let shared = null;
@@ -181,28 +182,28 @@ export function buildRallyKit(THREE, spec, mats) {
         box(S.skid, w * .5, .06, .6, 0, .3, L * .62, -.26);
     // Front bumpers + auxiliary lamps.
     if (type === 'power') {
-        box(mats.trim, w * .88, .28, .34, 0, .52, -L * .7);
-        for (const x of [-w * .28, w * .28])
+        box(mats.trim, w * .74, .28, .34, 0, .52, -L * .7);
+        for (const x of [-w * .24, w * .24])
             box(mats.accent, .1, .1, .24, x, .42, -L * .7 - .25);
-        for (const x of [-w * .3, -w * .11, w * .11, w * .3])
-            lamp(x, .8, -L * .7 - .1, .14);
-        box(mats.trim, w * .7, .07, .2, 0, .8, -L * .7 + .02);
+        for (const x of [-w * .27, -w * .095, w * .095, w * .27])
+            lamp(x, .8, -L * .7 - .1, .13);
+        box(mats.trim, w * .62, .07, .2, 0, .8, -L * .7 + .02);
     }
     else if (type === 'classic') {
-        box(mats.body, w * .8, .22, .3, 0, .5, -L * .7);
+        box(mats.body, w * .70, .22, .3, 0, .5, -L * .7);
         box(mats.trim, w * .56, .2, .12, 0, 1.2, -L * .6);
         for (const x of [-w * .25, -w * .09, w * .09, w * .25])
             lamp(x, 1.2, -L * .6 - .1, .1);
     }
     else if (type === 'agile') {
-        box(mats.accent, w * .82, .08, .42, 0, .37, -L * .69);
-        box(mats.trim, w * .7, .16, .24, 0, .56, -L * .7);
+        box(mats.accent, w * .70, .08, .42, 0, .37, -L * .69);
+        box(mats.trim, w * .62, .16, .24, 0, .56, -L * .7);
         for (const x of [-w * .2, w * .2])
             lamp(x, .62, -L * .7 - .16, .12);
         box(mats.accent, .1, .1, .22, w * .17, .44, -L * .7 - .2);
     }
     else {
-        box(mats.trim, w * .94, .06, .55, 0, .36, -L * .68);
+        box(mats.trim, w * .80, .06, .55, 0, .36, -L * .68);
         for (const x of [-w * .22, w * .22])
             box(S.lamp, .36, .07, .05, x, .58, -L * .7 - .12);
     }
@@ -266,6 +267,12 @@ export function buildRallyKit(THREE, spec, mats) {
     }
     const roofPlateW = Math.min(spec.roofW * .62, 1.05);
     put(plate, new THREE.PlaneGeometry(roofPlateW, roofPlateW * .375), 0, roofTop + .008, spec.cabinZ + spec.roofL * .16, -Math.PI / 2);
+    // 2.2.4 door mirrors at the A-pillars (real-car detail, keeps the greenhouse from looking like a box).
+    for (const side of [-1, 1]) {
+        const mx = side * (spec.glassW / 2 + .1), mz = spec.cabinZ - spec.glassL / 2 + .16;
+        box(mats.trim, .2, .05, .06, side * (spec.glassW / 2 + .02), spec.glassY - .06, mz);
+        box(mats.body, .12, .15, .2, mx, spec.glassY - .02, mz);
+    }
     // Windscreen / rear-window banner.
     const bannerY = spec.glassY + spec.glassH / 2 - .09;
     put(S.banner, new THREE.PlaneGeometry(spec.glassW * .9, .14), 0, bannerY, spec.cabinZ - spec.glassL / 2 - .008, 0, Math.PI);

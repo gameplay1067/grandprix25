@@ -12,11 +12,12 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.3a', () => {
+check('version metadata is 2.2.4', () => {
   const version = JSON.parse(read('public/version.json'));
-  assert.equal(version.version, '2.2.3a');
+  assert.equal(version.version, '2.2.4');
+  assert.equal(version.previousVersion, '2.2.3a');
   assert.equal(version.name, 'GRANDPRIX 26');
-  assert.equal(JSON.parse(read('package.json')).version, '2.2.3-a', 'npm needs semver; 2.2.3a is displayed in game');
+  assert.equal(JSON.parse(read('package.json')).version, '2.2.4');
 });
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
@@ -204,6 +205,82 @@ check('2.2.3a user-facing name is GRANDPRIX 26; storage keys unchanged', () => {
   for (const key of ['ur_economy_v1', 'ur_selected_car', 'ur_selected_track', 'ur_gp_classification_v1']) assert.ok(engine.includes(key), key);
   assert.match(read('src/game/i18n/index.ts'), /LANGUAGE_STORAGE_KEY = 'ur_language'/);
   assert.match(read('electron/main.ts'), /app\.setPath\('userData'/, 'packaged Electron keeps the legacy userData folder');
+});
+
+// ---------- 2.2.4 rally realism / speed drift / GP road / secret coin producer ----------
+const gameModule = path => import(new URL(`../public/game/${path}`, import.meta.url).href);
+const drift = await gameModule('physics/DriftSystem.js');
+const secret = await gameModule('systems/SecretCoinProducer.js');
+const config = await gameModule('core/GameConfig.js');
+const cars = await gameModule('vehicles/CarData.js');
+check('2.2.4 steering curve: 0 at standstill, sharpest at low speed, smooth and stable at high speed', () => {
+  assert.equal(drift.steeringYawRateForSpeed(0), 0);
+  const r = v => drift.steeringYawRateForSpeed(v);
+  assert.ok(r(8) > r(38) && r(14) > r(60), 'low speed turns faster than mid/high');
+  for (const v of [4, 8, 14]) assert.ok(v / r(v) < 20, `very low/low speed radius at ${v} m/s is tight`);
+  assert.ok(Math.abs(r(100) - r(75)) < .02, 'near top speed the yaw rate is flat (no snap)');
+  assert.ok(drift.steeringResponseForSpeed(5, false) < drift.steeringResponseForSpeed(90, false), 'response is quicker at low speed');
+  let prev = r(0); for (let v = .25; v <= 130; v += .25) { const now = r(v); assert.ok(Math.abs(now - prev) < .08, `no jump at ${v}`); prev = now; }
+});
+check('2.2.4 drift angle grows with speed, shrinks with speed, and is independent of the steering curve', () => {
+  const a = v => drift.driftAngleLimitForSpeed(v);
+  for (let v = 0; v < 110; v += 1) assert.ok(a(v + 1) >= a(v) - 1e-9, `monotonic at ${v}`);
+  assert.ok(a(20) < .22 && a(100) > .5, 'small at low speed, large near top speed');
+  assert.notEqual(drift.STEERING_YAW_RATE_CURVE, drift.DRIFT_ANGLE_CURVE);
+  assert.equal(drift.speedDriftBodyAngleTarget(1, false, 80, 1, 1), 0);
+  assert.ok(drift.speedDriftBodyAngleTarget(1, true, 90, 1, 1) < -0.45);
+  assert.ok(Math.abs(drift.speedDriftBodyAngleTarget(.5, true, 90, 1, 1)) < Math.abs(drift.speedDriftBodyAngleTarget(1, true, 90, 1, 1)), 'analog steer scales the angle');
+  assert.equal(drift.approachAngle(0, 1, 1.35, 1 / 120), 1.35 / 120, 'per-step change is rate limited');
+});
+check('2.2.4 road width: Time Attack unchanged, AI Grand Prix moderately wider, one shared track generator', () => {
+  assert.equal(config.GAME_CONFIG.roadWidth, 25.5);
+  const ratio = config.GAME_CONFIG.grandPrixRoadWidth / config.GAME_CONFIG.roadWidth;
+  assert.ok(ratio > 1.05 && ratio < 1.2, `ratio ${ratio}`);
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /function roadWidthForMode\(mode\)\{return mode==='grandprix'\?GAME_CONFIG\.grandPrixRoadWidth:GAME_CONFIG\.roadWidth\}/);
+  assert.match(engine, /function buildTrackWorld\([^)]*\)\{\n  ROAD_WIDTH=roadWidthForMode\(roadWidthMode\)/);
+  assert.equal((engine.match(/function buildTrackWorld\(/g) ?? []).length, 1);
+});
+check('2.2.4 car proportions: narrower body and collision envelope use the same scale', () => {
+  assert.ok(cars.BODY_WIDTH_SCALE > .6 && cars.BODY_WIDTH_SCALE < .9);
+  for (const car of cars.CAR_DATA) {
+    const bodyLength = car.length * 1.52, bodyWidth = cars.bodyWidthFor(car.width) * .98;
+    const ratio = bodyLength / bodyWidth; assert.ok(ratio > 1.9 && ratio < 2.5, `${car.id} length:width ${ratio.toFixed(2)}`);
+    assert.equal(cars.vehicleEnvelope(car).halfWidth, cars.bodyWidthFor(car.width) * .56 + .24);
+  }
+  assert.equal(new Set(cars.CAR_DATA.map(car => car.width)).size > 10, true, 'cars keep individual widths');
+});
+check('2.2.4 secret password: exact answer, fixed English texts', () => {
+  assert.equal(secret.SECRET_TEXT.wrongPassword, 'password is incorrect');
+  assert.equal(secret.SECRET_TEXT.producerTitle, 'secret coin producer');
+  assert.equal(secret.isSecretPasswordCorrect('incorrect'), true);
+  assert.equal(secret.isSecretPasswordCorrect('  InCorrect '), true);
+  for (const bad of ['', 'correct', 'incorrect!', 'in correct', null]) assert.equal(secret.isSecretPasswordCorrect(bad), false, String(bad));
+  const html = read('public/game/index.html');
+  assert.match(html, /id="secretPasswordInput"[^>]*|type="password" id="secretPasswordInput"/);
+  assert.match(html, /<input type="password" id="secretPasswordInput"/);
+  assert.match(html, /id="secretPasswordEntry" hidden/);
+  const secretBlock = html.slice(html.indexOf('id="secretPasswordScreen"'), html.indexOf('<!-- ===== TIME ATTACK SETUP'));
+  assert.doesNotMatch(secretBlock, /data-i18n/, 'secret screens never go through i18n');
+  for (const file of ['src/game/i18n/locales/en.ts', 'src/game/i18n/locales/ko.ts']) assert.doesNotMatch(read(file), /password is incorrect|secret coin producer/i, file);
+});
+check('2.2.4 secret click counter: 5 clicks no, 6 clicks yes, reset and gap reset', () => {
+  const c = new secret.SecretClickCounter();
+  for (let i = 0; i < 5; i++) assert.equal(c.click(i * 100), false);
+  assert.equal(c.click(600), true);
+  for (let i = 0; i < 5; i++) c.click(1000 + i * 100); c.reset(); assert.equal(c.click(2000), false); assert.equal(c.value, 1);
+  const g = new secret.SecretClickCounter(); for (let i = 0; i < 5; i++) g.click(i * 100); assert.equal(g.click(5000), false, 'a long pause restarts the sequence');
+});
+check('2.2.4 coin operations validate input and never go negative', () => {
+  assert.deepEqual(secret.applyCoinOperation(500, 'add', 1000), { ok: true, before: 500, after: 1500 });
+  assert.deepEqual(secret.applyCoinOperation(500, 'subtract', 200), { ok: true, before: 500, after: 300 });
+  assert.equal(secret.applyCoinOperation(500, 'subtract', 501).ok, false);
+  assert.deepEqual(secret.applyCoinOperation(500, 'set', 100000), { ok: true, before: 500, after: 100000 });
+  assert.equal(secret.applyCoinOperation(secret.SECRET_MAX_COINS, 'add', 1).ok, false);
+  for (const bad of ['-5', 'NaN', 'Infinity', '1e9', '12.5', 'abc', '', '9999999999999999999']) assert.equal(secret.parseCoinAmount(bad).ok, false, bad);
+  assert.deepEqual(secret.parseCoinAmount('100,000'), { ok: true, value: 100000 });
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /setCoins:value=>\{if\(!Number\.isSafeInteger\(value\)\|\|value<0\)return false;const before=JSON\.stringify\(economy\);economy\.coins=value;if\(!saveEconomy\(\)\)/);
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);
