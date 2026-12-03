@@ -12,12 +12,12 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.4', () => {
+check('version metadata is 2.2.5', () => {
   const version = JSON.parse(read('public/version.json'));
-  assert.equal(version.version, '2.2.4');
-  assert.equal(version.previousVersion, '2.2.3a');
+  assert.equal(version.version, '2.2.5');
+  assert.equal(version.previousVersion, '2.2.4');
   assert.equal(version.name, 'GRANDPRIX 26');
-  assert.equal(JSON.parse(read('package.json')).version, '2.2.4');
+  assert.equal(JSON.parse(read('package.json')).version, '2.2.5');
 });
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
@@ -119,7 +119,7 @@ check('Electron uses a secure module-compatible custom protocol', () => {
 check('legacy compatibility boundaries are explicitly documented', () => {
   const files = ['src/game/runtime/MainEngine.ts','src/game/input/SettingsBridge.ts','src/game/fallback/CanvasFallback.ts'];
   for (const file of files) assert.match(read(file), /^\/\/ @ts-nocheck/m, file);
-  assert.match(read('docs/TS_MIGRATION_2.1.0_KO.md'), /완전한 strict TypeScript/);
+  assert.match(read('docs/ARCHITECTURE.md'), /완전한 strict TypeScript/);
 });
 
 // ---------- 2.2.2 UI / preview / language checks ----------
@@ -281,6 +281,69 @@ check('2.2.4 coin operations validate input and never go negative', () => {
   assert.deepEqual(secret.parseCoinAmount('100,000'), { ok: true, value: 100000 });
   const engine = read('src/game/runtime/MainEngine.ts');
   assert.match(engine, /setCoins:value=>\{if\(!Number\.isSafeInteger\(value\)\|\|value<0\)return false;const before=JSON\.stringify\(economy\);economy\.coins=value;if\(!saveEconomy\(\)\)/);
+});
+
+// ---------- 2.2.5 GP race flow: notices, skip rule, classification, parc fermé ----------
+const flow = await gameModule('systems/RaceFlow.js');
+check('2.2.5 skip button: only after the player finished, 10 s waited, AI still racing, not finalised', () => {
+  assert.equal(flow.GP_SKIP_DELAY_S, 10);
+  const base = { playerFinished: true, waitSeconds: 10, unfinishedAi: 3, finalized: false };
+  assert.equal(flow.skipButtonVisible(base), true);
+  assert.equal(flow.skipButtonVisible({ ...base, waitSeconds: 9.99 }), false);
+  assert.equal(flow.skipButtonVisible({ ...base, playerFinished: false }), false);
+  assert.equal(flow.skipButtonVisible({ ...base, unfinishedAi: 0 }), false);
+  assert.equal(flow.skipButtonVisible({ ...base, finalized: true }), false);
+});
+check('2.2.5 track notice: shown only in the lead-in window before a non-final checkpoint', () => {
+  const trigger = 4536;
+  assert.equal(flow.trackNoticePhase(trigger - flow.TRACK_NOTICE_LEAD_M - 1, trigger, false), 'none');
+  assert.equal(flow.trackNoticePhase(trigger - flow.TRACK_NOTICE_LEAD_M + 1, trigger, false), 'ahead');
+  assert.equal(flow.trackNoticePhase(trigger - 10, trigger, true), 'none');
+  assert.ok(flow.TRACK_NOTICE_AHEAD_S >= 3 && flow.TRACK_NOTICE_CHANGED_S >= 3, 'notices stay long enough to read');
+});
+check('2.2.5 classification: finishers keep finish order, unfinished ranked by real progress, 26 unique', () => {
+  const entries = [];
+  for (let i = 0; i < 26; i++) entries.push({ id: `c${i}`, isPlayer: i === 0, name: `C${i}`, finished: i < 8, finishTime: i < 8 ? 300 + (7 - i) : null, courseDistance: i < 8 ? 20000 : 15000 + i * 37, trackIndex: i < 8 ? 3 : (i % 2 ? 3 : 2), speed: 50, bestLapTime: null, liveOrder: 25 - i });
+  const rows = flow.classifyGrandPrix(entries);
+  assert.equal(rows.length, 26);
+  assert.equal(new Set(rows.map(r => r.position)).size, 26);
+  assert.deepEqual(rows.slice(0, 8).map(r => r.id), ['c7', 'c6', 'c5', 'c4', 'c3', 'c2', 'c1', 'c0']);
+  assert.ok(rows.slice(8).every(r => r.status === 'classified'));
+  for (let i = 9; i < 26; i++) {
+    const a = rows[i - 1], b = rows[i];
+    assert.ok(a.trackIndex > b.trackIndex || (a.trackIndex === b.trackIndex && a.courseDistance >= b.courseDistance), `${a.id} before ${b.id}`);
+  }
+  assert.deepEqual(flow.classifyGrandPrix(entries).map(r => r.id), rows.map(r => r.id), 'deterministic (no randomness)');
+  assert.throws(() => flow.classifyGrandPrix([...entries, entries[3]]), /Duplicate/);
+});
+check('2.2.5 parc fermé: 26 unique slots past the line, no overlap, stop law is monotone', () => {
+  const slots = flow.parcLayout(26);
+  assert.equal(slots.length, 26);
+  assert.equal(new Set(slots.map(s => `${s.along}:${s.lane}`)).size, 26);
+  for (const s of slots) assert.ok(s.along > 0, 'every slot is past the finish line');
+  for (let i = 0; i < 26; i++) for (let j = i + 1; j < 26; j++) {
+    const a = slots[i], b = slots[j];
+    assert.ok(Math.abs(a.along - b.along) >= 9.9 || Math.abs(a.lane - b.lane) >= 8.3, `slots ${a.position}/${b.position} overlap`);
+  }
+  assert.equal(flow.parcTargetSpeed(0, 50), 0);
+  assert.ok(flow.parcTargetSpeed(100, 80) > flow.parcTargetSpeed(10, 80));
+  assert.equal(flow.parcTargetSpeed(1e6, 42), 42);
+  assert.ok(flow.followSpeedLimit(-1, 20) < 20, 'an overlapping follower drops back');
+  assert.equal(flow.followSpeedLimit(-1, 0), 0);
+  assert.ok(flow.followSpeedLimit(10, 0) > flow.followSpeedLimit(1, 0));
+  for (let i = 1; i < 26; i++) assert.ok(slots[i - 1].along - slots[i].along >= 11, 'neighbouring slots leave room to swap lanes (> two car lengths + margin)');
+  assert.equal(flow.approachSpeed(10, 0, 0.5, 7, 4), 8);
+  assert.equal(flow.approachSpeed(0, 10, 0.5, 7, 4), 3.5);
+});
+check('2.2.5 engine wiring: shared finish line, single finalisation, QA hooks gated by ?qa=1', () => {
+  const engine = read('src/game/runtime/MainEngine.ts');
+  assert.match(engine, /rival\.distance>=finishLineDistance\(\)/);
+  assert.match(engine, /if\(gameMode!=='grandprix'\|\|raceFlow\.finalized\|\|!playerFinished\)return false;/);
+  assert.match(engine, /get\('qa'\)==='1'/);
+  assert.doesNotMatch(engine, /distanceAlong=raceStartDistance\+trackLength;speed=0;playerFinished=true/, 'the old hard stop at the finish is gone');
+  const html = read('public/game/index.html');
+  assert.match(html, /id="trackNotice"/);
+  assert.match(html, /id="gpSkipBtn"[^>]*hidden/);
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);

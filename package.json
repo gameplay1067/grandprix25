@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "private": true,
-  "description": "GRANDPRIX 26 2.2.4 — realistic rally proportions, speed-based drift and a wider AI Grand Prix road",
+  "description": "GRANDPRIX 26 2.2.5 — AI Grand Prix checkpoints, 3D finish line, parc fermé and skip",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",

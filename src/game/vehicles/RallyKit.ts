@@ -93,7 +93,7 @@ function numberMaterial(THREE: Three, value: number, accent: number): ThreeTypes
 }
 
 /** Merge already-transformed geometries (position/normal, plus uv when every part has it). */
-function mergeGeometries(THREE: Three, geometries: ThreeTypes.BufferGeometry[]): ThreeTypes.BufferGeometry {
+export function mergeGeometries(THREE: Three, geometries: ThreeTypes.BufferGeometry[]): ThreeTypes.BufferGeometry {
   const parts = geometries.map(g => (g.index ? g.toNonIndexed() : g));
   const withUv = parts.every(g => !!g.getAttribute('uv'));
   let count = 0; for (const g of parts) count += g.getAttribute('position').count;

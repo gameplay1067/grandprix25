@@ -1,403 +1,444 @@
-# Changelog
-
-All notable changes to GRANDPRIX 26 (named ULTIMATE RACING up to 2.2.2) are documented here.
-The newest version is at the top. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
-Dates come from verifiable records only:
-
-- 2.1.0 and later: the GitHub merge date (UTC) of the pull request or commit that brought the version into `gameplay1067/grandprix25`.
-- 1.1.0–1.3.0: the dates already recorded in this file.
-- Versions without a verifiable date are left undated. They predate the GitHub repository (the project was imported at 2.1.0 on 2026-11-30).
-
-## [2.2.4] — Unreleased — Rally Realism, Speed-Based Drift & Secret Coin Producer
-
-The date is added when the pull request is merged. 2.2.4 also ships the rally redesign that was merged to `main` without a version number (PR #9, 2026-12-01). It is listed at the end of this entry.
-
-### Added
-- AI Grand Prix uses a wider road: 28.6 m instead of 25.5 m (+12%), so the 26-car field has room for side-by-side driving and overtaking.
-  - Time Attack keeps 25.5 m.
-  - The width is a per-mode setting (`GAME_CONFIG.grandPrixRoadWidth`, `roadWidthForMode()`) passed into the one shared track generator. Track data is not duplicated and track shapes and corners are unchanged.
-  - The road surface, edge lines, guardrails, start line, gantry, tunnels, scenery clearance and the lane/edge collision limits all read the same value, so they always match.
-  - Entering an AI Grand Prix builds the wide road. Returning to the menu or starting Time Attack rebuilds the normal road, so no width carries over between modes.
-- A hidden coin balance editor ("secret coin producer").
-  - It edits the real `ur_economy_v1` balance: add, subtract or set, with before/after display and input validation.
-  - Its texts are fixed English strings. It does not change the visible menus.
-  - Logic lives in `src/game/systems/SecretCoinProducer.ts`.
-- Diagnostics: `road`, `handling` and `coins` for QA.
-
-### Changed
-- Realistic rally proportions.
-  - The rendered body is 24% narrower (`BODY_WIDTH_SCALE = 0.76`). Body length:width went from about 1.6:1 to about 2.1:1.
-  - The wheelbase is longer (wheels at 40% / 41% of the car length instead of 35% / 36%), so the overhangs are shorter.
-  - The greenhouse is longer (`CABIN_LENGTH_SCALE = 1.42`).
-  - Front and rear bumpers, splitters and lamp pods are narrower, so the nose and tail no longer look blunt or wide.
-  - Door mirrors were added.
-  - The wheel track ratio was re-tuned so tyres sit flush with the arches.
-  - Per-car widths, lengths, cabins, kits, wings and archetypes are kept, so every car keeps its own silhouette. Player and AI cars use the same proportions.
-- The collision envelope (`vehicleEnvelope`) uses the same scaled body width, so the hit box shrinks with the model. Stats, prices, purchases and the collision mass used for handling (`racerCollisionMass`) are unchanged.
-- Speed-based steering and drift. The curves are in `src/game/physics/DriftSystem.ts` and are tuned independently with smoothstep control points.
-  - Steering yaw rate is 0 at standstill, so the car cannot spin in place. It is highest at very low and low speed, for a tight radius and sharp response, and drops to a flat, stable value at high speed. Response is quicker at low speed and smoother at high speed.
-  - Drift body angle follows the actual travel speed: about 0.10 rad at 10 m/s, 0.36 rad at 42 m/s and 0.53–0.56 rad near top speed. It grows and shrinks continuously with speed.
-  - The angle is rate-limited (1.35 rad/s while drifting, 1.1 rad/s on recovery), which prevents snap rotation and keeps it independent of frame rate.
-  - Drift slip, the sideways travel, scales with speed, so a low-speed drift does not crab sideways. Slip is released more slowly when a drift ends, which keeps the inertia.
-  - Extra yaw authority during a drift is small at low speed (×1.18) and full at high speed (×1.45).
-  - AI drift angles use the same speed curve (×0.92), so player and AI cars look alike.
-
-### Unchanged
-- Time Attack road width, track shapes, the 26-car grid, AI logic and difficulty, Ghost Mode, nitro and the drift gauge, input bindings, rewards and prices, and save keys.
-
-### Rally Car Redesign (PR #9, merged 2026-12-01, first released in 2.2.4)
-
-#### Changed
-- All 20 player cars and all 25 AI cars get a rally-inspired body kit (`src/game/vehicles/RallyKit.ts`). The kit adds:
-  - wheel-arch flares and a wider visual wheel stance
-  - rally front bumpers and underbody skid plates
-  - auxiliary lamp pods, a roof scoop or vent, and rear spoilers
-  - mud flaps, door and roof number boards, and a windscreen/rear-window banner
-- The parts are chosen per archetype, so each model keeps its own silhouette:
-  - speed (X02, X09, X15, X18): low aero wing, slim splitter, rear flaps only
-  - power (X03, X06, X07, X11, X14, X16): black overfenders, heavy bumper with tow hooks, 4-lamp pod, big roof scoop, rally wing
-  - agile (X04, X05, X08, X12, X13, X19): compact flares, lip, 2 lamps, roof vent, roof-edge spoiler
-  - classic (X01, X10, X17, X20): bonnet lamp pod, twin stripes, ducktail spoiler
-- Existing body colours, kits (splitter, canard, fender, fin, gtwing, scoop), wings and AI livery variations are kept.
-- README rewritten as a player-facing game introduction. Developer notes are kept in a shorter section.
-- CHANGELOG reorganised: newest first, one entry per version, Added / Changed / Fixed / Performance sections, and verifiable dates only.
-
-#### Fixed
-- AI car hulls were placed 0.76 units too high and covered the cabin, so rivals looked like flat slabs. They now sit on the chassis like the player car.
-
-#### Performance
-- The static meshes of each AI car (body pieces and kit parts) are merged into one mesh per material. Draw calls per frame stay at the previous level even with the extra parts. Geometry rises by about 12k triangles per frame at the 26-car start. See the PR for measurements.
-
-#### Unchanged
-- Visual only at the time: performance values, collision envelopes, physics, AI logic, economy, save data and controls were not modified. The 2.2.4 proportion change above later scaled the collision envelope with the narrower body.
-
-## [2.2.3a] — 2026-12-01 — GRANDPRIX 26: AI Grid Expansion & Game Rebranding
-
-### Added
-- AI Grand Prix field: 25 AI opponents plus the player, 26 cars in total (was 24 + 1).
-  - The count lives in one place, `GAME_INFO.aiOpponents` / `GRID_SIZE` in `src/game/core/GameConfig.ts`.
-  - The AI spawn loop, start grid, HUD (`/ 26`), reward fallback position, Canvas compatibility mode and all UI text use it.
-- The 25th AI (`rival-25`) is built by the same `makeAICar()` as the others, with a unique id, its own model signature, the same difficulty presets and the same performance rules.
-- AI Grand Prix setup shows RACE PARTICIPANTS (26 RACERS) and AI OPPONENTS (25 AI DRIVERS) from config. Menu text, final-position text and the menu footer use `{aiCount}` / `{gridSize}` placeholders.
-- Diagnostics: `grid`, `standings` and `contacts` (AI–AI / player–AI contact counters) for QA.
-
-### Changed
-- Start grid slot math moved into `aiGridSlot()`: 3 cars per row, 12.2 m between rows, and the player keeps slot 13. 26 cars fill 9 rows. Startup self-checks verify 25 AI, unique AI ids, unique grid slots and distinct AI models.
-- Rebranded to GRANDPRIX 26. This covers:
-  - menu title and logo, browser title, Next.js metadata
-  - Electron window title, productName, shortcut and artifact names
-  - Settings › Game info, garage kicker, export file names, README
-- Internal identifiers are unchanged for compatibility: `ULTIMATE_RACING_DIAGNOSTICS`, `activateUltimateRacingFallback`, `ur_*` storage keys, `appId`, npm package name and repository name.
-- Version 2.2.2 → 2.2.3a (`package.json` uses the semver form `2.2.3-a`).
-
-### Fixed
-- Electron 38 `console-message` handler read fields from the deprecated positional argument, so renderer warnings and errors were never logged. `npm run typecheck` now passes with 0 errors.
-
-### Save data
-- No storage key or format changed. The GP classification gains `rival-25` on the first race.
-- Packaged Electron builds keep using the old `ULTIMATE RACING` userData folder, so LocalStorage survives the productName change.
-- No AI speed, acceleration or handling values changed. See `docs/QA_REPORT_2.2.3a_KO.md`.
-
-## [2.2.2] — 2026-12-01 — UI Redesign, 3D Preview Fix & Language System
-
-### Added
-- New Time Attack and AI Grand Prix setup screens: car, live 3D preview, track/route and rewards.
-- Garage with real COINS / OWNED / LOCKED / TOTAL stats from `ur_economy_v1`. Prices and unlock rules are unchanged.
-- i18n system (`src/game/i18n`, English and Korean):
-  - New users always start in English; the browser/OS language is not detected.
-  - Language switches instantly and persists in `ur_language`. Invalid values fall back to English.
-- AI difficulty (easy / normal / hard / expert) persists in `ur_ai_difficulty`.
-
-### Changed
-- Main menu reduced to exactly 4 entries: Time Attack, AI Grand Prix, Garage, Settings. Records open from Time Attack and Settings; How to drive moved into Settings.
-- Every screen has Back and Home; Escape goes back one level.
-- UI styles separated into `public/game/ui.css`. No new dependencies, no engine rewrite.
-- Version metadata 2.2.1 → 2.2.2. See `docs/QA_REPORT_2.2.2_KO.md`.
-
-### Fixed
-- 3D vehicle preview, fixed at the root cause:
-  - The old garage preview cloned `carVariantModels[i].root`, but every non-equipped variant root is `visible=false`, so `clone(true)` copied an invisible car. Every car except the equipped one showed a blank preview.
-  - The new `rendering/VehiclePreview.ts` forces the clone visible, frames it with a `Box3` and shares one WebGL context across the Time Attack, Grand Prix and Garage hosts.
-  - It renders only while its host is visible, resizes via `ResizeObserver`, and handles context loss with loading and "WebGL not supported" states.
-  - It calls `forceContextLoss()` on dispose, so repeated screen changes do not leak contexts.
-- BGM note frequency could become `NaN` (`SettingsBridge`).
-- Time Attack after a Grand Prix now rebuilds the Time Attack track world.
-- Responsive layout fixes at 1024 / 1280 / 1920 widths.
-
-## [2.2.1] — 2026-12-01 — Small Handling & Camera Tuning
-
-Balance patch on top of 2.2.0. No new features, no engine restructuring, collision physics unchanged.
-
-### Changed
-- Collision camera shake reduced by about 16%:
-  - The chase camera absorbs 20% of each collision-induced heading/lateral jump (`CAMERA_IMPACT_DAMPING` 0 → 0.20) and eases back over the existing settle time (`CAMERA_IMPACT_RECOVERY` 0.16 s).
-  - The offset is capped (`CAMERA_IMPACT_MAX_YAW` 0.09 rad, `CAMERA_IMPACT_MAX_LATERAL` 0.35 m) so repeated hits cannot accumulate.
-- Normal (non-drift) steering strength +5% (`STEERING_STRENGTH` 1.00 → 1.05). These are unchanged:
-  - drift steering multiplier (1.50), acceleration, top speed, drift angle and mass
-  - per-car handling values
-- Version metadata 2.2.0 → 2.2.1. See `docs/QA_REPORT_2.2.1_KO.md`.
-
-### Fixed — Steering direction (PR #4, first released in 2.2.1)
-- No auto-steering: the heading is an absolute world direction that changes only from A/D input or a real barrier impact. Holding W alone keeps the car driving straight.
-- Guardrail response was inverted. After a barrier hit the car now deflects away from the wall instead of rotating further into it (which made A/D feel unresponsive near walls).
-- Scraping along a barrier no longer rotates the car; it only scrubs speed.
-- Keyboard steering ramps in and out smoothly. Releasing A/D stops the rotation and keeps the current heading.
-- No steering yaw at standstill.
-- Drift slip angle is smoothed, so pressing Space no longer jerks the travel direction sideways.
-- The chase camera follows the travel direction, so drifts no longer swing the whole view.
-
-## [2.2.0] — 2026-11-30 — Input System & Engine Optimization
-
-### Added
-- `VehicleController.resolveVehicleInput()` keeps the throttle, brake, steering, drift and nitro axes independent.
-- 19-case input QA harness (`npm run qa:input`). Average and maximum frame time in the F3 overlay.
-
-### Changed
-- Keyboard handling uses a physical-key Set with token reference counts instead of action flags alone.
-- keydown and keyup are captured independently, so releasing one key no longer clears another held key.
-- Opposing inputs (W+S, A+D) resolve to neutral instead of combining into invalid values.
-- Input state is cleared on blur/visibility loss, focus regain, race start, menu return and pause/resume.
-
-### Notes
-- Real keyboard rollover, the 80 FPS target and a full production build were left to be verified on the user's deployed environment.
-
-## [2.1.0] — 2026-11-30 — TypeScript Modular Migration & Vercel Build Fix
-
-### Added
-- Browser runtime moved into TypeScript modules under `src/game/`, compiled to ES modules in `public/game/`.
-- Extracted modules:
-  - 20-track data and 20-vehicle data/profiles
-  - drift, collision and nitro helpers
-  - AI difficulty and Grand Prix stage helpers
-  - fixed-step loop and keyboard input manager
-  - camera and renderer configuration, and catalog managers
-- React TSX host component and typed Electron main/preload entry points. Electron serves the static export through the `ur://` privileged protocol, so module scripts load without the `file://` module-origin restriction.
-- Migration and compiled-runtime QA scripts.
-
-### Changed
-- The large legacy renderer remains a TypeScript compatibility layer (`@ts-nocheck`) to avoid a risky one-shot rewrite. Typing and refactoring it is a follow-up task.
-- Game stylesheet moved to `public/game/game.css`. The HTML has no inline scripts or static inline style attributes and loads one external module entry.
-- Next.js updated to 15.5.29 and React / React DOM to 19.3.1. Static export and `out/` output are kept.
-
-### Fixed — Vercel build mode (PR #1, #2)
-- Vercel's `VERCEL=1` environment marker now triggers the standard `.next` build on Vercel.
-- The static `out/` export is kept for local, Electron and static-host builds. Vercel `outputDirectory` stays unset.
-
-### Notes
-- At migration time npm registry DNS returned `EAI_AGAIN`, so dependency installation, package-lock generation, the Next build, the Electron build and live 3D tests were not verified in that environment. See `docs/TS_MIGRATION_2.1.0_KO.md` and `docs/VERCEL_DEPLOY_FIX_2.1.0_KO.md`.
-
-## [2.0.1] — Player Drift Chassis Yaw Correction
-
-### Fixed
-- The player drift angle fed the travel and collision calculations but was left out of the car root rotation, so the car slid sideways without visibly rotating into the drift.
-  - The player body now uses `vehicleYaw + driftAngle`, matching the AI pose convention.
-  - The follow camera, road-edge envelope and player/AI collision envelope use the same rendered heading.
-
-### Changed
-- Player drift body offset raised from 0.185 rad to a handling-scaled 0.34–0.43 rad (about 19–25°). Entry is smoothed over 0.14 s and recovery over 0.22 s, symmetric for left and right.
-- More front-wheel visual steering during drift, and a smoothed body-turn angle in the Canvas 2D compatibility renderer.
-
-### Added
-- `qa:drift` regression test covering:
-  - body yaw magnitude/sign, entry and recovery
-  - camera alignment and the collision envelope
-  - fallback rendering
-
-## [2.0.0] — Guardrail Impact, Easy AI, Ghost Mode & Race Rewards
-
-### Added
-- Grand Prix pre-race AI Vehicle Mode:
-  - Normal keeps vehicle collisions.
-  - Ghost renders AI cars with translucent cloned materials and disables only racer-to-racer collision and avoidance.
-  - In Ghost mode, track-corridor and road-edge constraints and race progress continue, and rewards are not reduced.
-- Rank-based GP completion rewards for all finishers:
-  - 1st 180, 2nd 160, 3rd 145, 4th–6th 125, 7th–10th 100, 11th and below 70 coins
-  - +50 for a top-ten finish, plus the existing winner, round and completion bonuses
-  - DNF still receives no finish payout
-- Saved AI mode in `localStorage`. 2.0 regression tests for startup order, ghost material restore, reward parity, speed HUD, Easy AI yielding and drift response.
-- An extra 1-hour virtual 120 Hz physics helper soak. This is not a one-hour live game session.
-
-### Changed
-- Road-edge clamping split from impact response:
-  - Proximity and safe-corridor correction do not brake the player.
-  - Only an actual outward crossing of the road edge causes speed loss, scaled by impact severity, with a 0.48 s repeat-hit cooldown and an inward yaw response.
-- Ordinary cornering no longer subtracts tyre-scrub speed every frame. Corner load reduces drive force smoothly, by at most 3%, with no corner-only speed ceiling or automatic brake.
-- Drift feel recalibrated between the twitchy and heavy presets: yaw authority 1.50, response time constant 0.31 s, lateral slip coefficient 0.22.
-- Easy AI makes fewer aggressive passing attempts and yields toward a free lane when the player closes from behind. Collision resolution is the same at every difficulty.
-- Speed HUD converts the current physical speed from m/s to km/h in one place. Stopped or invalid speed shows `000`, independent of each car's top-speed value.
-
-## [1.9.0] — Vehicle Physics, Collision Fairness & Reward System Stabilization
-
-### Added
-- Shared mass/restitution-based longitudinal impulse resolver for player–AI and AI–AI impacts. It conserves momentum in equal-mass rear-end cases.
-- Two-axis swept collision detection over the previous and current longitudinal and lateral positions, which catches high-speed diagonal crossings that a longitudinal-only sweep could miss.
-- Time Attack completion reward of at least 80 coins, with a 30% chance of +40 coins. Unique run IDs prevent duplicate claims.
-- Physics/collision, economy, classification and Time Attack reward tests, plus a one-hour virtual-time soak test.
-
-### Changed
-- Removed the corner-dependent `0.72` speed multiplier that capped the balanced car at about 277 km/h in corners. Corner load now affects longitudinal grip and tyre scrub continuously instead.
-- Physics accumulator set to a fixed 120 Hz timestep with a bounded catch-up loop.
-- Base drift-charge rate raised from 0.145 to 0.173 (+19.31% at full-quality drift). Quality gating stays active, and drift yaw is more damped.
-- GP final classification rebuilt around:
-  - actual finish flags and elapsed finish times
-  - per-racer progress and stable IDs
-- DNF racers get zero points. Career sorting uses points, total finish time, wins and recorded best laps only.
-- Ten premium cars repriced to unique values from 200 to 2,000 coins. The original ten free cars stay free.
-- AI Grand Prix daily entry and payout limits removed. Duplicate settlement protection and storage rollback are kept.
-
-### Fixed
-- Guardrail-proximity speed loss removed. Road-corridor constraints and scrape loss on real edge contact remain.
-
-## [1.8.0] — Grand Prix Economy, Premium Garage & Vehicle Abilities
-
-### Added
-- Ten GP career rounds, with:
-  - increasing base payouts and difficulty multipliers
-  - a tour completion bonus and a win-streak bonus
-  - a round-10 champion reward
-- Idempotent race settlement, three paid winner settlements per local day, zero payout on losses, progression after completed losses, and rollback on storage failure. The daily limits were later removed in 1.9.0.
-- Schema-2 local economy migration that keeps the original ten free vehicle IDs and the legacy equipped-car selection.
-- Ten purchasable models with unique prices (2,500–75,000 coins; repriced in 1.9.0), bringing the 3D garage to twenty cars.
-- Garage 3D preview with separate preview and equip state, purchase confirm/cancel, wallet display, and ownership/equipped state that persists in saves.
-- Ten premium special-ability profiles in both the player and AI driving paths.
-- Economy, guardrail and shop UI tests, and a deterministic 5,000-race headless kinematic simulation.
-
-### Changed
-- Removed synthetic speed loss near guardrails. The player loses a little speed only on actual road-corridor contact; AI road-lane constraints stay on.
-- Kept the v1.7 player base and in-game assist multipliers without stacking another global speed increase.
-- AI speed multipliers calibrated over repeated 5,000-race sweeps: Easy 1.005, Normal 1.0225, Hard 1.0245, Expert 1.030.
-
-### Fixed
-- `makeAICar` now sets a finite, bounded per-rival speed variation. An undefined `rival.variation` could previously push `NaN` into AI speed calculations.
-- Drift Viper and other ability branches now match between the player and AI paths where the same ability applies.
-
-## [1.7.0] — Vehicle Identity, Drift Charge & Collision Envelopes
-
-### Added
-- Ten modest, complementary car profiles that affect top speed, acceleration, handling, drift response, braking, grip, nitro and drift-meter charge. Player physics and the matching AI vehicle share each profile.
-- 24 AI rivals rebuilt with distinct:
-  - nose/deck ratios, cabin dimensions and body width/length
-  - aero kits, wings, livery geometry and wheel designs
-- Unique model-signature diagnostics for the AI rivals.
-- `qa:balance` checks for:
-  - car profile bounds and 24 unique AI silhouettes
-  - drift charge rates and gates, and player buffs
-  - vehicle envelopes, swept contacts and racer physics integration
-
-### Changed
-- Player baseline top speed raised from 91 to 100 m/s (+9.89%) and acceleration from 31 to 33.5 (+8.06%).
-- Base drift-meter charge raised from 0.105 to 0.125 per second. Charging requires the drift key, steering input and a minimum speed.
-- Vehicle collision envelopes now include body kits and front/rear overhang. They are projected by the current yaw, so a drifting car's longer axis counts for road-edge and car-to-car clearance.
-- Swept longitudinal contact tests and the same road-corridor constraint now apply to player/AI and AI/AI interactions.
-
-### Fixed
-- Grand Prix seam bug: each racer's previous-frame collision position is reset after the route coordinate system is rebased.
-
-## [1.6.0] — Collision-Safe Scenery & Continuous Open-Road Grand Prix
-
-### Changed
-- Scenery clearance is checked along the whole road:
-  - The full footprint of each mountain mesh is checked against 2,200 road samples. Unsafe mountains are moved farther out or skipped.
-  - Cliffs, desert rocks, forest trees and large city/airport/industrial buildings get the same check.
-- Grand Prix stage flow:
-  - Intermediate regions change at 84% of the route, when the player reaches the handoff point. There is no intermediate finish line, gantry, results screen or restart countdown.
-  - The final region runs to 100% before the Grand Prix ends. AI rivals stop at the final endpoint instead of looping.
-- Each next region is anchored to the player's exact position and road tangent. All AI racers are re-based by the same amount, so relative gaps and cumulative standings carry over.
-- The road bridge extends up to 1,880 m behind and ahead of the handoff, with denser curve sampling to reduce abrupt curvature changes.
-- Road, kerbs and guardrails stay fully opaque. Biome scenery cross-fades over 8.2 s, and sky/fog/ground colours over 10.5 s.
-
-### Fixed
-- Removed the abrupt click sound at stage changes.
-
-### Added
-- Regression checks for player-triggered handoffs, full-length final stages, AI finish stopping, standings preservation and route-wide terrain clearance.
-
-## [1.5.0] — Visuals, Handling & Seamless Tour Flow
-
-### Changed
-- Terrain rendering stabilised: dynamic shadow-map rendering disabled and fixed unlit ground/water surfaces used. Mountains are anchored to the terrain and placed farther from the driving corridor.
-- More region landmarks: a countryside farmhouse, snow/ice crystals, and mountain/forest mine entrances, alongside the 1.4.0 landmarks.
-- Player and AI car bodies extended and tapered into a low hypercar silhouette. The nitro exhaust moved to the longer rear.
-- More inward drift steering and slip, so the travel vector enters the steered corner more decisively.
-- Road widened slightly to 25.5 m.
-- AI Grand Prix stage changes:
-  - Old and new track worlds cross-fade over 4 seconds.
-  - Route seam blending holds the tail dynamically based on the farthest AI gap, so trailing rivals stay on the previous route until they reach the joined segment.
-
-## [1.4.0] — Terrain, Biomes, Hypercar Handling & Seamless Tours
-
-### Added
-- Landmarks:
-  - desert wells, oasis pools and mine entrances
-  - countryside windmills and a water tower
-  - snow/ice lodges and cave tunnels
-  - mountain tunnels and mine portals
-
-### Changed
-- The huge shadow-receiving ground replaced with a stable unlit terrain surface. Road shadow reception disabled and opaque water added to reduce depth/shadow flicker.
-- Mountain meshes moved well outside the road safety envelope.
-- Road width increased from 22 m to 24.5 m, with roadside rails, lights and markers moved to match.
-- Drift rotation improved; the travel slip now turns the car into the corner instead of washing outward.
-- Car silhouette rebuilt with a longer low nose, an elongated rear deck, longer side blades and a wider wheelbase.
-- AI Grand Prix stages:
-  - Each next track's start point and tangent align with the previous finish.
-  - The start and end of each next circuit blend into the prior route for trailing AI traffic.
-  - Sky, fog and ground colours interpolate over 5.5 seconds.
-
-### Removed
-- The visible "DRIFT ACTIVE" badge and the per-stage toast flash.
+# 변경 기록
+
+GRANDPRIX 26(2.2.2까지 ULTIMATE RACING)의 주요 변경 내용을 기록합니다.
+최신 버전이 맨 위에 있습니다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 따릅니다.
+QA 결과와 측정값은 [QA Report - Perplexity.md](QA%20Report%20-%20Perplexity.md)에 따로 정리합니다.
+
+날짜는 확인할 수 있는 기록만 적습니다.
+
+- 2.1.0 이후: 해당 버전을 `gameplay1067/grandprix25`(현재 `grandprix26`)에 반영한 Pull Request 또는 커밋의 GitHub 병합 날짜(UTC)
+- 1.1.0–1.3.0: 이 파일에 이미 기록되어 있던 날짜
+- 확인할 수 있는 날짜가 없는 버전은 날짜를 비워 둡니다. 이 버전들은 GitHub 저장소 이전입니다(프로젝트는 2026-11-30에 2.1.0으로 저장소에 들어왔습니다).
+
+## [2.2.5] — 미출시 — AI 그랑프리 체크포인트, 결승선, 레이스 흐름 개선
+
+날짜는 Pull Request가 병합될 때 추가합니다.
+
+### 추가
+- 맵이 바뀌는 지점마다 3D 체크포인트 게이트를 세웁니다.
+  - 도로 바깥의 기둥 두 개, 높이 12.2 m의 빔, 다음 트랙 이름과 구간 번호를 적은 표지판으로 구성됩니다. 멀리서도 보이고 시야를 가리지 않습니다.
+  - 게이트 이름은 그랑프리 경로 데이터의 실제 다음 트랙 이름입니다.
+  - 플레이어와 AI가 같은 지점을 지나고, 그 지점에서 실제로 맵이 바뀝니다.
+- 맵 변경 안내.
+  - 전환 620 m 전: "다음 구간에서 맵이 변경됩니다." / "다음 맵: X" (영어: "The track changes ahead." / "Next Track: X"), 4.6초.
+  - 전환 순간: "맵 변경: X" (영어: "Track Changed: X"), 3.8초.
+  - 페이드 인/아웃되고, 안내끼리 겹치거나 반복되지 않습니다.
+- 3D 결승 구조물: 결승 아치, 체커 라인, 양쪽 구조물, 깃발, 조명 패널, 결승 전 거리 표지판.
+  - 결승 판정 위치(`finishLineDistance()`)와 정확히 같은 곳에 세우고, 플레이어와 AI가 같은 판정을 씁니다.
+- 결승 후 정렬 주차.
+  - 결승선을 지난 차는 드리프트와 니트로가 꺼지고 입력을 무시하며, 자연스럽게 감속합니다. 차체는 급회전 없이 도로 방향으로 돌아옵니다.
+  - 1–26위가 결승선 뒤의 번호 슬롯으로 이동해 멈춥니다. 같은 슬롯 열에서는 앞 순위 차를 추월하지 않고, 차선을 바꿀 때는 옆 차와의 간격을 미리 확인하므로 겹치거나 부딪히지 않습니다. 슬롯은 결승선 뒤 900 m부터 12 m 간격이라 차들이 천천히 감속합니다. 순간이동은 쓰지 않습니다.
+  - 주차가 끝나면 결과 화면을 엽니다. 결과 데이터는 시상식(2.2.6)에서 쓸 수 있도록 보관합니다.
+- Skip(건너뛰기) 버튼.
+  - 플레이어가 완주하고 10초가 지났고, 완주하지 못한 AI가 1대 이상 있을 때만 화면 오른쪽 위에 나타납니다.
+  - 누르면 완주하지 못한 AI를 실제 진행 거리 순서로 완주한 차 뒤에 배치합니다. 이미 완주한 순위는 바뀌지 않고, 무작위 요소가 없으며, 26대 전원이 순위에 들어갑니다.
+  - 여러 번 눌러도 순위는 한 번만 확정됩니다.
+- 순수 로직 모듈 `src/game/systems/RaceFlow.ts`와 3D 구조물 모듈 `src/game/rendering/RaceGates.ts`.
+- 진단 값 `raceFlow`, `?qa=1`일 때만 켜지는 테스트 훅 `window.GP26_QA`.
+
+### 변경
+- 화면 밀림: 속도 효과 레이어(`.speed-fx`, 화면보다 8% 큼) 때문에 게임 화면이 스크롤될 수 있었습니다. 버튼에 포커스가 가거나 브라우저가 버튼을 화면 안으로 끌어오면 HUD 전체가 102×58 px 밀렸습니다. `#game`에 `overflow: clip`을 적용해 고쳤습니다.
+- 결승 처리: 이전에는 결승선에서 플레이어가 그 자리에 멈추고, AI는 각자 출발 위치를 기준으로 판정했습니다. 이제 모든 차량이 같은 결승선을 쓰고, 지나간 뒤에도 계속 움직여 주차합니다.
+- 최종 순위는 한 번 확정되면 고정됩니다(`finalizeGrandPrixClassification`).
+- 문서 정리: QA 보고서를 [QA Report - Perplexity.md](QA%20Report%20-%20Perplexity.md) 하나로 합치고, [ARCHITECTURE.md](ARCHITECTURE.md), [SETUP.md](SETUP.md), [docs/README.md](README.md)를 새로 만들었습니다. 이 변경 기록을 한국어로 옮겼습니다.
+
+### 수정
+- 드리프트 상태로 결승선을 지나면 결승 후에도 드리프트가 계속되던 문제.
+
+### 유지
+- 타임어택, 트랙 모양, 26대 그리드, AI 주행 로직과 난이도, 주행 물리, 충돌, 드리프트·니트로, 키 입력, 코인, Ghost Mode, 저장 키, 영어/한국어 설정.
+
+## [2.2.4] — 2026-12-03 — 랠리 비율, 속도별 드리프트, 비밀 코인 메뉴
+
+2.2.4에는 버전 번호 없이 `main`에 병합된 랠리 디자인 변경(PR #9, 2026-12-01)도 함께 들어 있습니다. 이 항목 끝에 따로 적었습니다.
+
+### 추가
+- AI 그랑프리 도로 폭을 25.5 m에서 28.6 m로 넓혔습니다(+12%). 26대가 나란히 달리고 추월할 공간이 생겼습니다.
+  - 타임어택은 25.5 m를 유지합니다.
+  - 폭은 모드별 설정(`GAME_CONFIG.grandPrixRoadWidth`, `roadWidthForMode()`)이며, 하나의 트랙 생성기에 전달됩니다. 트랙 데이터를 복제하지 않고, 트랙 모양과 코너도 그대로입니다.
+  - 노면, 가장자리 선, 가드레일, 출발선, 갠트리, 터널, 지형 여유 거리, 차선·경계 충돌 한계가 모두 같은 값을 읽으므로 항상 일치합니다.
+  - AI 그랑프리에 들어가면 넓은 도로를 만들고, 메뉴로 돌아가거나 타임어택을 시작하면 기본 도로를 다시 만듭니다. 모드 사이에 폭이 남지 않습니다.
+- 숨은 코인 잔액 편집기("secret coin producer").
+  - 실제 `ur_economy_v1` 잔액을 추가·차감·설정합니다. 변경 전·후를 보여 주고 입력을 검사합니다.
+  - 문구는 고정된 영어입니다. 일반 메뉴는 바뀌지 않습니다.
+  - 로직은 `src/game/systems/SecretCoinProducer.ts`에 있습니다.
+- QA용 진단 값 `road`, `handling`, `coins`.
+
+### 변경
+- 실제 랠리카에 가까운 비율.
+  - 차체 폭을 24% 줄였습니다(`BODY_WIDTH_SCALE = 0.76`). 길이:폭 비율이 약 1.6:1에서 약 2.1:1이 되었습니다.
+  - 휠베이스가 길어졌습니다(바퀴 위치가 차 길이의 35% / 36%에서 40% / 41%로). 앞뒤 오버행이 짧아졌습니다.
+  - 캐빈이 길어졌습니다(`CABIN_LENGTH_SCALE = 1.42`).
+  - 앞뒤 범퍼, 스플리터, 램프 포드를 좁혀 앞뒤가 뭉툭하거나 넓어 보이지 않습니다.
+  - 사이드미러를 추가했습니다.
+  - 타이어가 휠 아치와 맞도록 트랙 비율을 다시 맞췄습니다.
+  - 차마다 다른 폭, 길이, 캐빈, 키트, 윙, 아키타입은 유지해 각자의 실루엣을 지킵니다. 플레이어와 AI는 같은 비율을 씁니다.
+- 충돌 외곽(`vehicleEnvelope`)도 같은 차체 폭을 써서 모델과 함께 줄어듭니다. 능력치, 가격, 구매, 핸들링에 쓰는 충돌 질량(`racerCollisionMass`)은 바뀌지 않았습니다.
+- 속도별 조향과 드리프트. 곡선은 `src/game/physics/DriftSystem.ts`에 있고, smoothstep 제어점으로 따로 조정합니다.
+  - 정지 상태의 조향 요레이트는 0이라 제자리에서 돌지 않습니다. 아주 낮은 속도와 낮은 속도에서 가장 커서 회전 반경이 작고 반응이 빠르며, 고속에서는 평평하고 안정된 값으로 줄어듭니다. 반응도 저속에서 빠르고 고속에서 부드럽습니다.
+  - 드리프트 차체 각도는 실제 주행 속도를 따릅니다. 10 m/s에서 약 0.10 rad, 42 m/s에서 0.36 rad, 최고속도 근처에서 0.53–0.56 rad이며 속도에 따라 연속으로 바뀝니다.
+  - 각도 변화 속도를 제한해(드리프트 중 1.35 rad/s, 복귀 1.1 rad/s) 급회전을 막고 프레임 속도와 무관하게 동작합니다.
+  - 옆으로 미끄러지는 정도(drift slip)도 속도에 비례해, 저속 드리프트에서 게걸음처럼 옆으로 가지 않습니다. 드리프트를 끝낼 때는 slip을 천천히 풀어 관성을 유지합니다.
+  - 드리프트 중 추가 회전력은 저속에서 작고(×1.18) 고속에서 최대(×1.45)입니다.
+  - AI 드리프트 각도도 같은 속도 곡선(×0.92)을 써서 플레이어와 비슷하게 보입니다.
+
+### 유지
+- 타임어택 도로 폭, 트랙 모양, 26대 그리드, AI 로직과 난이도, Ghost Mode, 니트로와 드리프트 게이지, 키 설정, 보상과 가격, 저장 키.
+
+### 랠리카 디자인 (PR #9, 2026-12-01 병합, 2.2.4에서 처음 배포)
+
+#### 변경
+- 플레이어 차량 20대와 AI 차량 25대 모두 랠리 스타일 바디 키트를 씁니다(`src/game/vehicles/RallyKit.ts`). 추가 부품:
+  - 휠 아치 플레어와 더 넓어 보이는 바퀴 자세
+  - 랠리 프런트 범퍼와 하부 스키드 플레이트
+  - 보조 램프 포드, 루프 스쿠프나 벤트, 리어 스포일러
+  - 머드 플랩, 도어·루프 번호판, 앞·뒤 유리 배너
+- 부품은 아키타입별로 골라 모델마다 실루엣을 유지합니다.
+  - speed(X02, X09, X15, X18): 낮은 에어로 윙, 얇은 스플리터, 뒤 머드 플랩만
+  - power(X03, X06, X07, X11, X14, X16): 검은 오버펜더, 견인 고리가 달린 큰 범퍼, 램프 4개, 큰 루프 스쿠프, 랠리 윙
+  - agile(X04, X05, X08, X12, X13, X19): 작은 플레어, 립, 램프 2개, 루프 벤트, 루프 끝 스포일러
+  - classic(X01, X10, X17, X20): 보닛 램프 포드, 이중 스트라이프, 덕테일 스포일러
+- 기존 차체 색상, 키트(splitter, canard, fender, fin, gtwing, scoop), 윙, AI 도색 변형은 유지했습니다.
+- README를 플레이어용 게임 소개로 다시 썼습니다. 개발자 안내는 짧은 절로 남겼습니다.
+- CHANGELOG 정리: 최신 버전을 위로, 버전마다 하나의 항목, 추가/변경/수정/성능 구분, 확인 가능한 날짜만 기록.
+
+#### 수정
+- AI 차체가 0.76 높게 놓여 캐빈을 덮는 바람에 AI 차량이 납작한 판처럼 보이던 문제. 이제 플레이어 차량처럼 섀시 위에 놓입니다.
+
+#### 성능
+- AI 차량마다 정적 메시(차체 조각과 키트 부품)를 재질별 메시 하나로 합쳤습니다. 부품이 늘어도 프레임당 draw call은 이전 수준입니다. 26대 출발 시 삼각형이 프레임당 약 12k 늘었습니다. 측정값은 PR에 있습니다.
+
+#### 유지
+- 당시에는 외형만 바꿨습니다. 성능 값, 충돌 외곽, 물리, AI 로직, 경제, 저장 데이터, 조작은 바꾸지 않았습니다. 이후 위의 2.2.4 비율 변경에서 충돌 외곽을 좁아진 차체에 맞췄습니다.
+
+## [2.2.3a] — 2026-12-01 — GRANDPRIX 26: AI 그리드 확장과 게임 이름 변경
+
+### 추가
+- AI 그랑프리 참가 차량: AI 25대 + 플레이어, 총 26대(이전 24 + 1).
+  - 대수는 `src/game/core/GameConfig.ts`의 `GAME_INFO.aiOpponents` / `GRID_SIZE` 한 곳에서 정합니다.
+  - AI 생성 루프, 출발 그리드, HUD(`/ 26`), 보상용 대체 순위, Canvas 호환 모드, 모든 UI 문구가 이 값을 씁니다.
+- 25번째 AI(`rival-25`)도 다른 AI와 같은 `makeAICar()`로 만듭니다. 고유 ID, 고유 모델 시그니처, 같은 난이도 프리셋과 성능 규칙을 씁니다.
+- AI 그랑프리 설정 화면에 RACE PARTICIPANTS(26 RACERS)와 AI OPPONENTS(25 AI DRIVERS)를 설정값으로 표시합니다. 메뉴 문구, 최종 순위 문구, 메뉴 하단은 `{aiCount}` / `{gridSize}` 자리 표시자를 씁니다.
+- QA용 진단 값 `grid`, `standings`, `contacts`(AI–AI / 플레이어–AI 접촉 횟수).
+
+### 변경
+- 출발 그리드 계산을 `aiGridSlot()`으로 옮겼습니다. 한 줄에 3대, 줄 간격 12.2 m, 플레이어는 슬롯 13을 유지합니다. 26대가 9줄을 채웁니다. 시작 자체 검사에서 AI 25대, 고유 AI ID, 고유 그리드 슬롯, 서로 다른 AI 모델을 확인합니다.
+- 이름을 GRANDPRIX 26으로 바꿨습니다. 범위:
+  - 메뉴 제목과 로고, 브라우저 제목, Next.js 메타데이터
+  - Electron 창 제목, productName, 바로 가기와 빌드 결과물 이름
+  - 설정 › 게임 정보, 차고 문구, 내보내기 파일 이름, README
+- 호환을 위해 내부 식별자는 그대로입니다: `ULTIMATE_RACING_DIAGNOSTICS`, `activateUltimateRacingFallback`, `ur_*` 저장 키, `appId`, npm 패키지 이름, 저장소 이름.
+- 버전 2.2.2 → 2.2.3a (`package.json`은 semver 형식 `2.2.3-a`).
+
+### 수정
+- Electron 38의 `console-message` 핸들러가 폐기된 위치 인자에서 값을 읽어 렌더러 경고와 오류가 기록되지 않던 문제. 이제 `npm run typecheck`가 오류 0개로 통과합니다.
+
+### 저장 데이터
+- 저장 키와 형식은 바뀌지 않았습니다. 첫 레이스에서 GP 순위에 `rival-25`가 추가됩니다.
+- 패키징된 Electron 빌드는 계속 기존 `ULTIMATE RACING` userData 폴더를 써서, productName이 바뀌어도 LocalStorage가 유지됩니다.
+- AI 속도, 가속, 핸들링 값은 바꾸지 않았습니다.
+
+## [2.2.2] — 2026-12-01 — UI 재설계, 3D 프리뷰 수정, 언어 시스템
+
+### 추가
+- 새 타임어택·AI 그랑프리 설정 화면: 차량, 실시간 3D 프리뷰, 트랙/경로, 보상.
+- `ur_economy_v1`의 실제 데이터로 COINS / OWNED / LOCKED / TOTAL을 보여 주는 차고. 가격과 해금 규칙은 그대로입니다.
+- 다국어 시스템(`src/game/i18n`, 영어와 한국어).
+  - 신규 사용자는 항상 English로 시작합니다. 브라우저/OS 언어는 감지하지 않습니다.
+  - 언어는 즉시 바뀌고 `ur_language`에 저장됩니다. 잘못된 값은 English로 돌아갑니다.
+- AI 난이도(easy / normal / hard / expert)를 `ur_ai_difficulty`에 저장합니다.
+
+### 변경
+- 메인 메뉴를 정확히 4개로 줄였습니다: Time Attack, AI Grand Prix, Garage, Settings. 기록은 타임어택과 설정에서 열고, 조작 방법은 설정으로 옮겼습니다.
+- 모든 화면에 Back과 Home이 있고, Escape는 한 단계 뒤로 갑니다.
+- UI 스타일을 `public/game/ui.css`로 분리했습니다. 새 의존성이나 엔진 재작성은 없습니다.
+- 버전 정보 2.2.1 → 2.2.2.
+
+### 수정
+- 3D 차량 프리뷰를 근본 원인에서 고쳤습니다.
+  - 이전 차고 프리뷰는 `carVariantModels[i].root`를 복제했는데, 장착하지 않은 차량의 root는 모두 `visible=false`라서 `clone(true)`가 보이지 않는 차를 복사했습니다. 그래서 장착 차량 외에는 프리뷰가 비어 있었습니다.
+  - 새 `rendering/VehiclePreview.ts`는 복제본을 강제로 보이게 하고, `Box3`로 화면에 맞추며, 타임어택·그랑프리·차고가 WebGL 컨텍스트 하나를 함께 씁니다.
+  - 호스트가 보일 때만 렌더하고, `ResizeObserver`로 크기를 맞추며, 컨텍스트 손실 시 로딩과 "WebGL not supported" 상태를 보여 줍니다.
+  - dispose 때 `forceContextLoss()`를 호출해 화면을 여러 번 바꿔도 컨텍스트가 새지 않습니다.
+- BGM 음 주파수가 `NaN`이 될 수 있던 문제(`SettingsBridge`).
+- 그랑프리 후 타임어택을 시작하면 타임어택 트랙 월드를 다시 만듭니다.
+- 1024 / 1280 / 1920 폭의 반응형 배치 수정.
+
+## [2.2.1] — 2026-12-01 — 핸들링과 카메라 소폭 조정
+
+2.2.0 위의 밸런스 패치입니다. 새 기능이나 엔진 구조 변경이 없고, 충돌 물리도 그대로입니다.
+
+### 변경
+- 충돌 시 카메라 흔들림을 약 16% 줄였습니다.
+  - 추적 카메라가 충돌로 생긴 방향·횡이동 변화의 20%를 흡수하고(`CAMERA_IMPACT_DAMPING` 0 → 0.20), 기존 안정 시간(`CAMERA_IMPACT_RECOVERY` 0.16 s)에 걸쳐 되돌아옵니다.
+  - 오프셋에 상한(`CAMERA_IMPACT_MAX_YAW` 0.09 rad, `CAMERA_IMPACT_MAX_LATERAL` 0.35 m)이 있어 반복 충돌 시 쌓이지 않습니다.
+- 일반(드리프트가 아닌) 조향 강도 +5%(`STEERING_STRENGTH` 1.00 → 1.05). 다음 값은 그대로입니다.
+  - 드리프트 조향 배율(1.50), 가속, 최고속도, 드리프트 각도, 질량
+  - 차량별 핸들링 값
+- 버전 정보 2.2.0 → 2.2.1.
+
+### 수정 — 조향 방향 (PR #4, 2.2.1에서 처음 배포)
+- 자동 조향 없음: 진행 방향은 절대 월드 방향이며 A/D 입력이나 실제 가드레일 충돌로만 바뀝니다. W만 누르면 곧게 달립니다.
+- 가드레일 반응이 반대였습니다. 이제 충돌 후 벽 쪽으로 더 도는 대신 벽에서 멀어지는 방향으로 꺾입니다(이전에는 벽 근처에서 A/D가 안 먹는 느낌이었습니다).
+- 가드레일에 긁혀도 차가 회전하지 않고 속도만 줄어듭니다.
+- 키보드 조향이 부드럽게 들어가고 빠집니다. A/D를 떼면 회전이 멈추고 현재 방향을 유지합니다.
+- 정지 상태에서는 조향으로 회전하지 않습니다.
+- 드리프트 slip 각도를 부드럽게 해, Space를 눌러도 진행 방향이 옆으로 튀지 않습니다.
+- 추적 카메라가 진행 방향을 따라가서, 드리프트 중 화면 전체가 흔들리지 않습니다.
+
+## [2.2.0] — 2026-11-30 — 입력 시스템과 엔진 최적화
+
+### 추가
+- `VehicleController.resolveVehicleInput()`이 throttle, brake, steering, drift, nitro 축을 서로 독립적으로 처리합니다.
+- 19개 케이스 입력 QA(`npm run qa:input`). F3 오버레이에 평균·최대 프레임 시간 표시.
+
+### 변경
+- 키보드 처리에 액션 플래그만 쓰지 않고, 물리 키 `Set`과 키 토큰 참조 카운터를 씁니다.
+- keydown과 keyup을 따로 받으므로 키 하나를 떼도 다른 키 입력이 사라지지 않습니다.
+- 반대 입력(W+S, A+D)은 잘못된 값으로 합치지 않고 중립으로 처리합니다.
+- 입력 규칙: W+D는 가속과 오른쪽 조향, W+A는 가속과 왼쪽 조향, S+A / S+D는 브레이크와 조향을 동시에 처리합니다.
+- blur·화면 숨김, 포커스 복귀, 레이스 시작, 메뉴 복귀, 일시정지/재개 때 입력 상태를 초기화합니다.
+
+### 참고
+- 실제 키보드 rollover, 80 FPS 목표, 전체 프로덕션 빌드는 사용자 배포 환경에서 확인하도록 남겼습니다.
+- 이 버전은 ZIP 패치로 배포했습니다. 적용 방법은 [SETUP.md](SETUP.md#zip-패치-적용-github-저장소-이전-방식)에 있습니다.
+
+## [2.1.0] — 2026-11-30 — TypeScript 모듈 전환과 Vercel 빌드 수정
+
+### 추가
+- 브라우저 런타임을 `src/game/` 아래 TypeScript 모듈로 옮기고, `public/game/`에 ES 모듈로 컴파일합니다.
+- 분리한 모듈:
+  - 20개 트랙 데이터와 20대 차량 데이터/프로필
+  - 드리프트, 충돌, 니트로 계산
+  - AI 난이도와 그랑프리 구간 계산
+  - 고정 시간 루프와 키보드 입력 관리
+  - 카메라·렌더러 설정, 카탈로그 관리
+- React TSX 호스트 컴포넌트와 타입이 있는 Electron Main/Preload. Electron은 `ur://` 권한 프로토콜로 정적 export를 제공해, `file://`의 모듈 출처 제한 없이 모듈 스크립트를 불러옵니다.
+- 마이그레이션 QA와 컴파일 결과 QA 스크립트.
+
+### 변경
+- 큰 레거시 렌더러는 위험한 일괄 재작성을 피하려고 TypeScript 호환 계층(`@ts-nocheck`)으로 남겼습니다. 타입 지정과 리팩터링은 후속 작업입니다.
+- 게임 스타일시트를 `public/game/game.css`로 옮겼습니다. HTML에는 인라인 스크립트와 정적 인라인 style 속성이 없고, 외부 모듈 진입점 하나만 불러옵니다.
+- Next.js 15.5.29, React / React DOM 19.3.1로 업데이트했습니다. 정적 export와 `out/` 출력은 유지합니다.
+
+### 수정 — Vercel 빌드 방식 (PR #1, #2)
+- Vercel의 `VERCEL=1` 환경 변수를 감지하면 Vercel에서 일반 `.next` 빌드를 만듭니다.
+- 로컬, Electron, 정적 호스트 빌드는 정적 `out/` export를 유지합니다. Vercel `outputDirectory`는 지정하지 않습니다.
+
+### 참고
+- 전환 당시 npm registry DNS가 `EAI_AGAIN`을 반환해 의존성 설치, package-lock 생성, Next 빌드, Electron 빌드, 실시간 3D 테스트를 그 환경에서 확인하지 못했습니다. 구조는 [ARCHITECTURE.md](ARCHITECTURE.md), 배포 설정은 [SETUP.md](SETUP.md)에 있습니다.
+
+## [2.0.1] — 플레이어 드리프트 차체 회전 수정
+
+### 수정
+- 플레이어 드리프트 각도가 진행 방향과 충돌 계산에는 쓰였지만 차체 회전에서 빠져 있어, 차가 드리프트 방향으로 돌아 보이지 않고 옆으로만 미끄러졌습니다.
+  - 플레이어 차체가 AI와 같은 방식인 `vehicleYaw + driftAngle`을 씁니다.
+  - 추적 카메라, 도로 경계 외곽, 플레이어/AI 충돌 외곽도 같은 렌더링 방향을 씁니다.
+
+### 변경
+- 플레이어 드리프트 차체 오프셋을 0.185 rad에서 핸들링에 따라 0.34–0.43 rad(약 19–25°)로 올렸습니다. 진입은 0.14초, 복귀는 0.22초에 걸쳐 부드럽게 바뀌고 좌우 대칭입니다.
+- 드리프트 중 앞바퀴 시각 조향을 늘리고, Canvas 2D 호환 렌더러에도 부드러운 차체 회전 각도를 넣었습니다.
+
+### 추가
+- `qa:drift` 회귀 테스트:
+  - 차체 회전 크기/방향, 진입과 복귀
+  - 카메라 정렬과 충돌 외곽
+  - 호환 모드 렌더링
+
+## [2.0.0] — 가드레일 충돌, Easy AI, Ghost Mode, 레이스 보상
+
+### 추가
+- 그랑프리 시작 전 AI 차량 모드:
+  - Normal은 차량 간 충돌을 유지합니다.
+  - Ghost는 AI 차량을 복제한 반투명 재질로 그리고, 레이서 간 충돌과 회피만 끕니다.
+  - Ghost 모드에서도 트랙 통로·도로 경계 제한과 레이스 진행은 그대로이며, 보상도 줄지 않습니다.
+- 모든 완주자에게 순위별 GP 완주 보상:
+  - 1위 180, 2위 160, 3위 145, 4–6위 125, 7–10위 100, 11위 이하 70코인
+  - 10위 이내 +50, 그리고 기존 우승·라운드·완주 보너스
+  - DNF는 여전히 완주 보상 없음
+- AI 모드를 `localStorage`에 저장합니다. 시작 순서, Ghost 재질 복원, 보상 동등성, 속도 HUD, Easy AI 양보, 드리프트 반응에 대한 2.0 회귀 테스트.
+- 120 Hz 물리 계산의 1시간 가상 soak 검사 추가. 실제 게임을 1시간 실행한 것은 아닙니다.
+
+### 변경
+- 도로 경계 위치 보정과 충돌 반응을 분리했습니다.
+  - 근접과 안전 통로 보정은 플레이어를 감속시키지 않습니다.
+  - 실제로 도로 경계를 바깥으로 넘었을 때만 충돌 강도에 따라 속도가 줄고, 0.48초 재충돌 억제와 안쪽 방향 회전 보정이 적용됩니다.
+- 일반 코너링에서 매 프레임 타이어 마찰 속도를 빼지 않습니다. 코너 부하는 구동력을 최대 3%까지 부드럽게 줄이며, 코너 전용 속도 상한이나 자동 브레이크가 없습니다.
+- 드리프트 감각을 예민한 설정과 무거운 설정의 중간으로 조정했습니다: 회전력 1.50, 반응 시간 상수 0.31초, 횡 slip 계수 0.22.
+- Easy AI는 공격적인 추월 시도를 줄이고, 플레이어가 뒤에서 다가오면 빈 차선으로 비켜 줍니다. 충돌 처리는 모든 난이도에서 같습니다.
+- 속도 HUD는 현재 물리 속도를 m/s에서 km/h로 한 곳에서 변환합니다. 정지 또는 잘못된 속도는 차량별 최고속도와 관계없이 `000`으로 표시합니다.
+
+## [1.9.0] — 차량 물리, 공정한 충돌, 보상 시스템 안정화
+
+### 추가
+- 플레이어–AI, AI–AI 충돌에 공통으로 쓰는 질량·반발계수 기반 종방향 충격 처리. 같은 질량의 추돌에서 운동량이 보존됩니다.
+- 이전·현재의 종방향과 횡방향 위치를 모두 쓰는 2축 swept 충돌 검사. 종방향만 보던 검사가 놓칠 수 있는 고속 대각선 교차를 잡습니다.
+- 타임어택 완주 보상 최소 80코인, 30% 확률로 +40코인. 고유 실행 ID로 중복 수령을 막습니다.
+- 물리·충돌, 경제, 순위, 타임어택 보상 테스트와 1시간 가상 시간 soak 테스트.
+
+### 변경
+- 기본 차량을 코너에서 약 277 km/h로 묶던 코너 의존 `0.72` 속도 배수를 제거했습니다. 대신 코너 부하가 종방향 접지와 타이어 마찰에 연속으로 영향을 줍니다.
+- 물리 누산기를 120 Hz 고정 시간 간격과 상한이 있는 따라잡기 루프로 바꿨습니다.
+- 기본 드리프트 충전률 0.145 → 0.173(완전한 드리프트 기준 +19.31%). 드리프트 품질 조건은 유지하고, 드리프트 회전 감쇠를 늘렸습니다.
+- GP 최종 순위를 다음 기준으로 다시 만들었습니다.
+  - 실제 완주 여부와 완주 시간
+  - 레이서별 진행 거리와 고정 ID
+- DNF는 0점입니다. 커리어 정렬은 점수, 총 완주 시간, 우승 수, 기록된 최고 랩만 씁니다.
+- 프리미엄 차량 10대를 200–2,000코인의 서로 다른 가격으로 조정했습니다. 원래 무료 차량 10대는 그대로 무료입니다.
+- AI 그랑프리 일일 참가·보상 제한을 없앴습니다. 중복 정산 방지와 저장 실패 시 되돌리기는 유지합니다.
+
+### 수정
+- 가드레일 근처에서 속도가 줄던 문제를 없앴습니다. 도로 통로 제한과 실제 경계 접촉 시 마찰 손실은 남아 있습니다.
+
+## [1.8.0] — 그랑프리 경제, 프리미엄 차고, 차량 능력
+
+### 추가
+- GP 커리어 10라운드:
+  - 라운드마다 늘어나는 기본 보상과 난이도 배수
+  - 투어 완주 보너스와 연승 보너스
+  - 10라운드 챔피언 보상
+- 중복되지 않는 레이스 정산, 현지 날짜 기준 하루 3회 우승 정산, 패배 시 보상 없음, 패배 후에도 진행, 저장 실패 시 되돌리기. 일일 제한은 1.9.0에서 없앴습니다.
+- 원래 무료 차량 10대의 ID와 기존 장착 차량 선택을 유지하는 스키마 2 경제 데이터 마이그레이션.
+- 서로 다른 가격(2,500–75,000코인, 1.9.0에서 재조정)의 구매 가능 차량 10대를 추가해 3D 차고가 20대가 되었습니다.
+- 차고 3D 프리뷰: 미리보기와 장착 상태 분리, 구매 확인/취소, 지갑 표시, 저장되는 보유·장착 상태.
+- 플레이어와 AI 주행 경로 모두에 적용되는 프리미엄 특수 능력 10종.
+- 경제, 가드레일, 상점 UI 테스트와 결정론적 5,000회 헤드리스 키네마틱 시뮬레이션.
+
+### 변경
+- 가드레일 근처의 인위적 속도 손실을 없앴습니다. 플레이어는 실제 도로 통로 접촉 때만 속도를 조금 잃고, AI 차선 제한은 그대로입니다.
+- 1.7 플레이어 기본값과 게임 내 보조 배수를 유지하고, 전역 속도 증가를 더 쌓지 않았습니다.
+- 5,000회 시뮬레이션을 반복해 AI 속도 배수를 맞췄습니다: Easy 1.005, Normal 1.0225, Hard 1.0245, Expert 1.030.
+
+### 수정
+- `makeAICar`가 AI별 속도 변동 값을 유한한 범위로 정합니다. 이전에는 정의되지 않은 `rival.variation`이 AI 속도 계산에 `NaN`을 넣을 수 있었습니다.
+- Drift Viper 등 능력 분기가 같은 능력이면 플레이어와 AI 경로에서 똑같이 동작합니다.
+
+## [1.7.0] — 차량 개성, 드리프트 충전, 충돌 외곽
+
+### 추가
+- 최고속도, 가속, 핸들링, 드리프트 반응, 제동, 접지, 니트로, 드리프트 게이지 충전에 영향을 주는 서로 보완적인 차량 프로필 10종. 플레이어 물리와 대응하는 AI 차량이 같은 프로필을 씁니다.
+- AI 24대를 서로 다른 모습으로 다시 만들었습니다.
+  - 앞부분/트렁크 비율, 캐빈 크기, 차체 폭/길이
+  - 에어로 키트, 윙, 도색 형상, 휠 디자인
+- AI 차량의 고유 모델 시그니처 진단.
+- `qa:balance` 검사:
+  - 차량 프로필 범위와 AI 실루엣 24종 고유성
+  - 드리프트 충전률과 조건, 플레이어 보정
+  - 차량 외곽, swept 접촉, 레이서 물리 통합
+
+### 변경
+- 플레이어 기본 최고속도 91 → 100 m/s(+9.89%), 가속 31 → 33.5(+8.06%).
+- 기본 드리프트 게이지 충전 0.105 → 0.125/초. 드리프트 키, 조향 입력, 최소 속도가 있어야 충전됩니다.
+- 차량 충돌 외곽에 바디 키트와 앞뒤 오버행을 포함합니다. 현재 차체 방향으로 투영하므로, 드리프트 중인 차의 긴 축이 도로 경계와 차량 간 간격에 반영됩니다.
+- 플레이어/AI, AI/AI 사이에 같은 종방향 swept 접촉 검사와 도로 통로 제한을 적용합니다.
+
+### 수정
+- 그랑프리 이음매 문제: 경로 좌표계를 다시 잡은 뒤 각 레이서의 이전 프레임 충돌 위치를 초기화합니다.
+
+## [1.6.0] — 충돌에 안전한 지형과 끊김 없는 오픈 로드 그랑프리
+
+### 변경
+- 도로 전체를 따라 지형 여유 거리를 검사합니다.
+  - 산 메시마다 전체 면적을 도로 샘플 2,200개와 비교하고, 위험한 산은 더 멀리 옮기거나 빼냅니다.
+  - 절벽, 사막 바위, 숲 나무, 도시·공항·공업 지역의 큰 건물도 같은 검사를 받습니다.
+- 그랑프리 구간 흐름:
+  - 중간 지역은 플레이어가 경로의 84% 지점(전환 지점)에 도달하면 바뀝니다. 중간 결승선, 갠트리, 결과 화면, 재시작 카운트다운은 없습니다.
+  - 마지막 지역은 100%까지 달린 뒤 그랑프리가 끝납니다. AI는 반복하지 않고 마지막 끝점에서 멈춥니다.
+- 다음 지역은 플레이어의 정확한 위치와 도로 방향에 맞춰 이어집니다. 모든 AI도 같은 양만큼 옮겨, 서로의 간격과 누적 순위가 그대로 이어집니다.
+- 이음 도로는 전환 지점 앞뒤로 최대 1,880 m까지 이어지고, 곡선 샘플을 촘촘히 해 곡률이 갑자기 바뀌는 것을 줄였습니다.
+- 도로, 연석, 가드레일은 항상 불투명합니다. 지역 풍경은 8.2초, 하늘·안개·지면 색은 10.5초에 걸쳐 바뀝니다.
+
+### 수정
+- 구간이 바뀔 때 나던 딸깍 소리를 없앴습니다.
+
+### 추가
+- 플레이어 기준 전환, 전체 길이의 마지막 구간, AI 결승 정지, 순위 유지, 경로 전체 지형 여유 거리에 대한 회귀 검사.
+
+## [1.5.0] — 그래픽, 핸들링, 끊김 없는 투어
+
+### 변경
+- 지형 렌더링 안정화: 동적 그림자 맵 렌더링을 끄고 조명 없는 고정 지면/수면을 씁니다. 산을 지형에 고정하고 주행 통로에서 더 멀리 놓았습니다.
+- 지역 랜드마크 추가: 시골 농가, 눈/얼음 결정, 산과 숲의 광산 입구(1.4.0 랜드마크와 함께).
+- 플레이어와 AI 차체를 늘이고 끝을 좁혀 낮은 하이퍼카 실루엣으로 만들었습니다. 니트로 배기구를 길어진 뒤쪽으로 옮겼습니다.
+- 드리프트 안쪽 조향과 slip을 늘려, 진행 방향이 조향한 코너로 더 확실히 들어갑니다.
+- 도로 폭을 25.5 m로 조금 넓혔습니다.
+- AI 그랑프리 구간 전환:
+  - 이전 트랙 월드와 새 트랙 월드가 4초에 걸쳐 바뀝니다.
+  - 가장 뒤처진 AI와의 간격에 맞춰 이전 경로의 끝부분을 유지해, 뒤따르는 AI가 이어진 구간에 도달할 때까지 이전 경로에 머뭅니다.
+
+## [1.4.0] — 지형, 지역, 하이퍼카 핸들링, 끊김 없는 투어
+
+### 추가
+- 랜드마크:
+  - 사막 우물, 오아시스 연못, 광산 입구
+  - 시골 풍차와 급수탑
+  - 눈/얼음 산장과 동굴 터널
+  - 산악 터널과 광산 입구
+
+### 변경
+- 그림자를 받는 거대한 지면을 조명 없는 안정된 지형 표면으로 바꿨습니다. 도로의 그림자 받기를 끄고 불투명한 물을 넣어 깊이·그림자 깜박임을 줄였습니다.
+- 산 메시를 도로 안전 범위 밖으로 충분히 옮겼습니다.
+- 도로 폭을 22 m에서 24.5 m로 넓히고, 도로변 레일·조명·표지도 맞춰 옮겼습니다.
+- 드리프트 회전 개선: 미끄러짐이 바깥으로 밀리지 않고 차를 코너 안쪽으로 돌립니다.
+- 차량 실루엣을 다시 만들었습니다: 더 길고 낮은 앞부분, 길어진 뒤 데크, 더 긴 옆 블레이드, 넓은 휠베이스.
+- AI 그랑프리 구간:
+  - 다음 트랙의 출발점과 방향이 이전 결승점에 맞춰집니다.
+  - 다음 서킷의 시작과 끝이 뒤따르는 AI를 위해 이전 경로와 이어집니다.
+  - 하늘·안개·지면 색이 5.5초에 걸쳐 바뀝니다.
+
+### 제거
+- 화면에 보이던 "DRIFT ACTIVE" 배지와 구간별 알림 깜박임.
 
 ## [1.3.0] — 2026-11-21
 
-### Changed
-- All 20 generated circuits shortened to a 5.4 km target (about one minute at racing speed). Each route keeps a tightened version of its corner profile.
-- AI Grand Prix reworked into a continuous multi-track tour:
-  - Players choose 2–20 stages, and the game picks that many unique tracks at random.
-  - Racers move to the next stage without a new countdown or intermediate results screen.
-  - Player and AI progress carries over between stages, so overall positions and gaps stay continuous.
-- Grand Prix proximity and standings now use linear tour distances instead of wrapped lap distances.
-- The hard guardrail rebound became a soft scrape: a small steering correction, minimal speed loss, a quieter scrape sound and no camera shake.
-- The 2D compatibility mode's track length and course-time labels updated to the one-minute target.
+### 변경
+- 생성되는 서킷 20개를 모두 5.4 km 목표(레이스 속도로 약 1분)로 줄였습니다. 각 경로는 코너 특성을 압축해 유지합니다.
+- AI 그랑프리를 이어지는 여러 트랙 투어로 바꿨습니다.
+  - 플레이어가 2–20개 구간을 고르면, 그 수만큼 서로 다른 트랙을 무작위로 고릅니다.
+  - 새 카운트다운이나 중간 결과 화면 없이 다음 구간으로 넘어갑니다.
+  - 플레이어와 AI의 진행이 구간 사이에 이어져, 전체 순위와 간격이 연속됩니다.
+- 그랑프리 근접 판정과 순위는 랩 거리 대신 투어 전체 직선 거리를 씁니다.
+- 강하게 튕기던 가드레일 반응을 부드러운 긁힘으로 바꿨습니다: 작은 조향 보정, 최소한의 속도 손실, 조용한 긁힘 소리, 카메라 흔들림 없음.
+- 2D 호환 모드의 트랙 길이와 코스 시간 표시를 1분 목표에 맞췄습니다.
 
-### Added
-- Deterministic QA for course geometry, 2–20 stage selection, route uniqueness, seamless transitions and guardrail response.
+### 추가
+- 코스 형상, 2–20 구간 선택, 경로 고유성, 끊김 없는 전환, 가드레일 반응에 대한 결정론적 QA.
 
 ## [1.2.1] — 2026-11-21
 
-### Fixed
-- Pressing right now turns the car right and pressing left turns it left.
-- Lateral movement projection now matches the car's visible heading.
-- The follow camera's forward vector now matches the model's local −Z front, so the camera no longer jumps to the wrong side when the countdown ends.
-- Drift slip and barrier-reflection directions use the same coordinate convention.
-- Front-wheel visual steering direction fixed for the player and AI cars.
+### 수정
+- 오른쪽을 누르면 오른쪽으로, 왼쪽을 누르면 왼쪽으로 돕니다.
+- 횡이동 투영이 차의 보이는 방향과 일치합니다.
+- 추적 카메라의 전방 벡터가 모델의 로컬 −Z 앞쪽과 일치해, 카운트다운이 끝날 때 카메라가 반대쪽으로 튀지 않습니다.
+- 드리프트 slip과 가드레일 반사 방향이 같은 좌표 규칙을 씁니다.
+- 플레이어와 AI 차량의 앞바퀴 시각 조향 방향을 고쳤습니다.
 
-### Added
-- Deterministic regression checks for left/right steering, camera alignment, drift slip and barrier response.
+### 추가
+- 좌우 조향, 카메라 정렬, 드리프트 slip, 가드레일 반응에 대한 결정론적 회귀 검사.
 
 ## [1.2.0] — 2026-11-21
 
-### Changed
-- Rail-following player movement replaced with an independent vehicle heading and steering-driven forward/lateral motion.
-- Automatic road-direction alignment removed. With no steering input the car can drift off the racing line on bends.
-- The drift key changes the actual travel vector with a controlled slip angle. Drift nitro charge, tyre marks and smoke are kept.
-- All 20 procedural routes reworked with more frequent linked bends and shorter straights.
+### 변경
+- 레일을 따라가던 플레이어 이동을 독립된 차량 방향과 조향 기반 전진·횡이동으로 바꿨습니다.
+- 도로 방향 자동 정렬을 없앴습니다. 조향 입력이 없으면 커브에서 레이싱 라인을 벗어날 수 있습니다.
+- 드리프트 키가 조절된 slip 각도로 실제 진행 방향을 바꿉니다. 드리프트 니트로 충전, 타이어 자국, 연기는 유지합니다.
+- 절차 생성 경로 20개를 모두 고쳐, 이어진 커브를 늘리고 직선을 줄였습니다.
 
-### Fixed
-- The ground plane is moved below the lowest sampled point of each track, so it no longer hides road meshes.
+### 수정
+- 지면을 각 트랙의 가장 낮은 샘플 지점보다 아래로 내려, 도로 메시를 가리지 않습니다.
 
-### Added
-- Deterministic driving and track-geometry QA.
+### 추가
+- 결정론적 주행과 트랙 형상 QA.
 
 ## [1.1.0] — 2026-11-20
 
-### Added
-- Next.js App Router shell with static export.
-- Electron desktop shell with Windows NSIS and portable build targets.
-- Resolution and fullscreen controls.
-- Six remappable driving controls: accelerate, brake, left, right, drift and nitro.
-- Achievement milestones and original synthesised background music.
-- Error-log export, desktop log file support, and renderer error and crash logging.
+### 추가
+- 정적 export를 쓰는 Next.js App Router 셸.
+- Windows NSIS와 포터블 빌드를 지원하는 Electron 데스크톱 셸.
+- 해상도와 전체 화면 설정.
+- 바꿀 수 있는 주행 키 6개: 가속, 브레이크, 왼쪽, 오른쪽, 드리프트, 니트로.
+- 업적 단계와 직접 합성한 배경 음악.
+- 오류 로그 내보내기, 데스크톱 로그 파일, 렌더러 오류와 충돌 기록.
 
-### Notes
-- The existing game HTML is preserved in `public/game/index.html`; the source project was left untouched.
+### 참고
+- 기존 게임 HTML은 `public/game/index.html`에 보존했고, 원본 프로젝트는 건드리지 않았습니다.

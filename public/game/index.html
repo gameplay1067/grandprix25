@@ -249,7 +249,7 @@
         <div class="setting-row"><span><b data-i18n="settings.howTo">How to drive</b><small data-i18n="settings.howToDesc">All driving controls at a glance</small></span><button type="button" class="ghost-btn small-btn" id="howBtn" data-i18n="settings.open">Open</button></div>
         <h3 class="panel-heading" data-i18n="settings.section.data">Records &amp; data</h3>
         <div class="setting-row"><span><b data-i18n="settings.records">Racing records</b><small data-i18n="settings.recordsDesc">Track records, recent races and achievements</small></span><button type="button" class="ghost-btn small-btn" id="settingsRecordsBtn" data-i18n="settings.open">Open</button></div>
-        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.4 · 26-car Grand Prix</small></span></div>
+        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.5 · 26-car Grand Prix</small></span></div>
         <div class="settings-note" data-i18n="settings.note">Settings are saved automatically.</div>
         <div class="modal-actions"><button type="button" class="ghost-btn" id="exportErrorLog" data-i18n="settings.exportLog">Save error log</button><button type="button" class="ghost-btn" id="resetRecords" data-i18n="settings.resetRecords">Reset records</button></div>
       </section>
@@ -273,6 +273,8 @@
     </div>
     <div class="lap-progress-track" data-i18n-attr="aria-label:hud.lapProgress" aria-label="Lap progress"><div id="lapProgressFill"></div></div>
     <div class="drift-badge" id="driftBadge" aria-hidden="true"></div>
+    <div class="track-notice" id="trackNotice" role="status" aria-live="polite"><div class="track-notice-kicker"></div><div class="track-notice-title"></div></div>
+    <button type="button" class="gp-skip-btn" id="gpSkipBtn" hidden data-i18n="gp.skip" data-i18n-attr="aria-label:gp.skipAria" aria-label="Skip to results">Skip</button>
     <div class="hud-bottom">
       <div class="speed-box"><div class="speed-num" id="speedNum">000</div><div><div class="speed-unit">KM/H</div><div class="speed-details"><span id="hudCarName">UR-X01</span><br><span data-i18n="hud.rwd">REAR WHEEL DRIVE</span></div></div></div>
       <div class="center-hud"><div class="drift-state"><span id="driveState">NORMAL DRIVE</span><strong id="nitroPercent">N₂O&nbsp; 35%</strong></div><div class="nitro-wrap"><div id="nitroFill"></div></div><div class="nitro-foot"><span data-i18n="hud.driftCharge">DRIFT TO CHARGE</span><span data-i18n="hud.boost">SHIFT / BOOST</span></div><div class="special-status" id="specialStatus">VEHICLE SYSTEM READY</div></div>
