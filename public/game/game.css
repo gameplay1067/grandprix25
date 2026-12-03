@@ -1,7 +1,7 @@
 :root{--cyan:#41e5ff;--blue:#258dff;--pink:#ff4b9b;--ink:#070b13;--panel:rgba(9,15,28,.78);--line:rgba(145,210,255,.18);--muted:#92a6bd;--white:#f4f8ff}
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050914;color:var(--white);font-family:Inter,"Segoe UI",Arial,sans-serif}
-  #game{position:fixed;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#182743 0%,#080e1c 55%,#03060d 100%)}
+  #game{position:fixed;inset:0;overflow:hidden;overflow:clip;background:radial-gradient(ellipse at 50% 35%,#182743 0%,#080e1c 55%,#03060d 100%)}
   canvas#view{display:block;width:100%;height:100%;outline:none}
   .vignette{pointer-events:none;position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(2,6,13,.58) 0%,transparent 22%,transparent 68%,rgba(2,5,12,.55) 100%),radial-gradient(ellipse at center,transparent 46%,rgba(0,0,0,.34) 100%)}
   .scan{pointer-events:none;position:absolute;inset:0;z-index:3;opacity:.12;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(150,215,255,.08) 4px)}
@@ -91,6 +91,17 @@
   .modal-actions{display:flex;gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap}
   .toast{position:absolute;z-index:9;left:50%;top:18%;transform:translateX(-50%) translateY(-8px);padding:10px 16px;background:rgba(5,15,28,.82);border:1px solid rgba(65,229,255,.3);color:#c9f7ff;font-size:10px;letter-spacing:.1em;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  /* 2.2.5 track-change notice (single element, content replaced, CSS fade) */
+  .track-notice{position:absolute;left:50%;top:25%;transform:translateX(-50%) translateY(-10px);min-width:300px;max-width:min(560px,80vw);padding:12px 26px 14px;text-align:center;background:linear-gradient(90deg,rgba(4,10,20,0),rgba(4,10,20,.78) 18%,rgba(4,10,20,.78) 82%,rgba(4,10,20,0));opacity:0;transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+  .track-notice.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .track-notice-kicker{font-size:10px;font-weight:800;letter-spacing:.22em;color:#ffc24a;text-transform:uppercase}
+  .track-notice[data-kind="changed"] .track-notice-kicker{color:var(--cyan)}
+  .track-notice-title{margin-top:5px;font-size:22px;font-weight:950;letter-spacing:.04em;color:#f4f8ff;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+  /* 2.2.5 GP skip button: top-right, under the mini map */
+  .gp-skip-btn{position:absolute;right:30px;top:338px;pointer-events:auto;padding:9px 18px;font:inherit;font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:#06121f;background:#41e5ff;border:0;cursor:pointer;clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+  .gp-skip-btn:hover{background:#7ff0ff}
+  .gp-skip-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .gp-skip-btn[hidden]{display:none}
   .help{position:absolute;z-index:5;right:30px;bottom:28px;font-size:8px;color:rgba(172,194,216,.72);letter-spacing:.12em;pointer-events:none}
   .sound-btn{pointer-events:auto;position:absolute;right:30px;top:75px;z-index:7;border:1px solid rgba(145,210,255,.2);background:rgba(5,12,24,.58);color:#a9c6dd;font-size:9px;letter-spacing:.12em;padding:8px 11px;cursor:pointer;display:none}
   .sound-btn:hover{color:white;border-color:rgba(65,229,255,.5)}

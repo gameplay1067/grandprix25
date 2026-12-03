@@ -2,9 +2,10 @@
 
 **GRANDPRIX 26**은 웹 브라우저와 Windows 데스크톱에서 즐기는 **3D 아케이드 레이싱 게임**이에요. 20개 테마 트랙을 달리며 자기 기록을 깨는 **Time Attack**, AI 드라이버 25명과 최대 26대 그리드에서 겨루는 **AI Grand Prix**를 플레이할 수 있어요. 코인을 모아 랠리 스타일 머신 20대를 수집할 수도 있어요.
 
-- 현재 버전: **2.2.4** (이전 이름: ULTIMATE RACING, 2.2.2까지)
+- 현재 버전: **2.2.5** (이전 이름: ULTIMATE RACING, 2.2.2까지)
 - 지원 언어: English / 한국어 (설정에서 즉시 전환)
 - 변경 기록: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
+- QA 보고서: [`docs/QA Report - Perplexity.md`](docs/QA%20Report%20-%20Perplexity.md)
 
 ---
 
@@ -151,7 +152,7 @@ AI 라이벌 25대도 같은 랠리 키트를 쓰고, 각자 고유 번호(1~25)
 - **안정적인 플레이:** 버전마다 자동 QA 스크립트와 회귀 테스트로 검증하고, 기존 저장 데이터와 호환되게 유지해요.
 - **최적화:** 26대가 동시에 달려도 버티도록 AI 차량의 정적 부품을 재질별로 합쳐 draw call을 줄여요. 목표는 80 FPS 이상이에요.
 - **AI 경쟁:** 25대의 AI가 각자 독립적으로 달려요. 난이도별 속도, 추월, 양보 성향이 달라요.
-- **꾸준한 업데이트:** 변경 내용은 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)에, 버전별 QA 보고서는 `docs/QA_REPORT_*_KO.md`에 기록해요.
+- **꾸준한 업데이트:** 변경 내용은 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)에, 버전별 QA 결과는 [`docs/QA Report - Perplexity.md`](docs/QA%20Report%20-%20Perplexity.md) 한 곳에 기록해요.
 
 ## 실행 방법
 
@@ -218,10 +219,10 @@ src/game/fallback/   2D Canvas 호환 모드
 public/game/         게임 HTML, CSS, TypeScript 컴파일 결과
 electron/            Electron Main/Preload
 scripts/             QA 스크립트와 정적 미리보기 서버
-docs/                변경 기록, QA 보고서, 마이그레이션 문서
+docs/                변경 기록, QA 보고서, 아키텍처·설치 문서 (docs/README.md 참고)
 ```
 
 ### 참고 사항
 
 - 이름은 GRANDPRIX 26으로 바뀌었지만, 저장 데이터 호환을 위해 저장소 이름, LocalStorage 키(`ur_*`), 내부 식별자는 그대로 유지해요.
-- `MainEngine.ts`, `SettingsBridge.ts`, `CanvasFallback.ts`는 아직 `@ts-nocheck` 호환 계층이에요. 자세한 내용은 [`docs/TS_MIGRATION_2.1.0_KO.md`](docs/TS_MIGRATION_2.1.0_KO.md)를 참고해 주세요.
+- `MainEngine.ts`, `SettingsBridge.ts`, `CanvasFallback.ts`는 아직 `@ts-nocheck` 호환 계층이에요. 자세한 내용은 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 참고해 주세요.

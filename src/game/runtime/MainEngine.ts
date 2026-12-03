@@ -17,6 +17,8 @@ import { CAR_DATA, BASE_PERFORMANCE, CAR_PROFILES, playerSpecial, performanceFor
 import { getAIDifficultyConfig } from '../ai/AIDifficulty.js';
 import { wrapAngle, playerBodyYaw, cornerTractionState, steeringYawRateForSpeed, steeringResponseForSpeed, speedDriftBodyAngleTarget, driftSlipScaleForSpeed, driftAngleLimitForSpeed, approachAngle } from '../physics/DriftSystem.js';
 import { installSecretCoinProducer } from '../systems/SecretCoinProducer.js';
+import { GP_SKIP_DELAY_S, GP_AUTO_FINALIZE_S, TRACK_NOTICE_AHEAD_S, TRACK_NOTICE_CHANGED_S, PARC_BRAKE_MAX, PARC_ACCEL, PARC_POS_TOL_M, PARC_LANE_TOL_M, trackNoticePhase, skipButtonVisible, classifyGrandPrix, parcSlot, parcLayout, parcTargetSpeed, followSpeedLimit, approachSpeed } from '../systems/RaceFlow.js';
+import { buildCheckpointGate, buildFinishArch, buildDistanceBoard, buildParcFerme } from '../rendering/RaceGates.js';
 import { resolveRoadEdgeContact, sweptLongitudinalContact, sweptPlanarContact, racerCollisionMass, resolveRacerCollision } from '../physics/CollisionSystem.js';
 import { speedKmhText } from '../physics/VehiclePhysics.js';
 import { GP_STAGE_TRIGGER_RATIO, grandPrixStageTriggerDistance as getGrandPrixStageTriggerDistance, grandPrixExpectedTotal as getGrandPrixExpectedTotal } from '../systems/GrandPrixSystem.js';
@@ -144,7 +146,7 @@ function collectTrackResources(group){
 }
 function disposeTrackGroup(group){
   const {geometries,materials}=collectTrackResources(group);scene.remove(group);
-  for(const geometry of geometries)geometry.dispose();for(const material of materials)material.dispose();group.clear();
+  for(const geometry of geometries)geometry.dispose();for(const material of materials){if(material.userData?.disposeMap&&material.map)material.map.dispose();material.dispose();}group.clear();
 }
 function setSceneryFade(group,direction,duration){
   if(!group)return;
@@ -230,7 +232,7 @@ function buildTrackWorld(index=selectedTrackIndex,placement=null,blendFrom=null,
   const railMat=new THREE.MeshStandardMaterial({color:theme.rail,metalness:.78,roughness:.36,emissive:theme.rail,emissiveIntensity:.12});
   const groundMat=new THREE.MeshBasicMaterial({color:theme.ground,toneMapped:false});groundMaterial=groundMat;
   let lowestRoadY=Infinity;for(let i=0;i<=2400;i++)lowestRoadY=Math.min(lowestRoadY,trackCurve.getPointAt(i/2400).y);
-  const trackGroundY=lowestRoadY-5.0;
+  const trackGroundY=lowestRoadY-5.0;trackWorld.userData.groundY=trackGroundY;trackWorld.userData.accent=theme.edgeA;
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(60000,60000),groundMat);ground.rotation.x=-Math.PI/2;ground.position.y=trackGroundY;ground.receiveShadow=false;ground.castShadow=false;ground.renderOrder=-2;trackWorld.add(ground);
   function makeRibbon(offset,width,y,material){
     const positions=new Float32Array((roadSamples+1)*2*3),uvs=new Float32Array((roadSamples+1)*2*2),indices=[];
@@ -516,6 +518,7 @@ function transitionGrandPrixStage(completedProgress){
   // Anchor the route handoff to the player's exact world position. AI may be ahead
   // or behind, but their local progress is preserved on the same continuous road.
   const sourceDistance=distanceAlong;
+  const passedGate=raceFlow.gate?{distance:raceFlow.gate.distance-sourceDistance,label:raceFlow.gate.label,stageText:raceFlow.gate.stageText,accent:raceFlow.gate.accent}:null;
   const sourceT=((sourceDistance%oldLength)+oldLength)%oldLength/oldLength;
   const oldFrame={p:previousCurve.getPointAt(sourceT),tangent:previousCurve.getTangentAt(sourceT).normalize()};
   const playerOldRoadYaw=trackYawAt(distanceAlong),playerHeadingError=wrapAngle(vehicleYaw-playerOldRoadYaw),anchorYaw=Math.atan2(-oldFrame.tangent.x,-oldFrame.tangent.z);
@@ -547,6 +550,7 @@ function transitionGrandPrixStage(completedProgress){
   gpCompletedDistance+=completedProgress;gpStageIndex++;
   buildTrackWorld(nextIndex,placement,previousCurve,{sourceDistance,tailHold,headHold});
   gpTotalRaceDistance=grandPrixExpectedTotal();
+  raceFlow.seams.push(gpCompletedDistance);placeRaceGates(passedGate);
   vehicleYaw=wrapAngle(trackYawAt(distanceAlong)+playerHeadingError);
   barrierHitCooldown=0;
   const toSky=scene.background.clone(),toFog=scene.fog.color.clone(),toFogDensity=scene.fog.density,toGround=groundMaterial.color.clone(),toCity=cityGlow.color.clone(),toPink=pinkGlow.color.clone();
@@ -558,23 +562,267 @@ function transitionGrandPrixStage(completedProgress){
   return true;
 }
 function maybeAdvanceGrandPrix(){
-  if(gameMode!=='grandprix'||gameState!=='racing')return;
+  if(gameMode!=='grandprix'||gameState!=='racing'||playerFinished)return;
   const playerProgress=Math.max(0,distanceAlong-raceStartDistance);
   if(gpStageIndex>=gpRoute.length-1){
-    // Only the final region has a finish line. Stop the player at the true finish,
-    // then let every remaining AI opponent complete or time out as a DNF.
-    if(playerProgress<trackLength)return;
-    gpTotalRaceDistance=gpCompletedDistance+trackLength;
-    distanceAlong=raceStartDistance+trackLength;speed=0;playerFinished=true;playerFinishTime=elapsed;playerFinishWait=0;
-    completedLapTimes.push(Math.max(0,elapsed-lapStartedAt));lastCompletedLap++;
-    showToast(t('hud.finishTally'));
-    const f=trackFrameAt(distanceAlong);const pos=f.p.clone().addScaledVector(f.right,laneOffset);pos.y=f.p.y+.16;car.position.copy(pos);
+    // 2.2.5: the final track has one shared finish line (player and AI use the same
+    // world distance). Crossing it hands the car to the parc-fermé controller; no stop.
+    updateFinalStageStructures(playerProgress);
+    const line=finishLineDistance();
+    if(distanceAlong<line)return;
+    queueFinishCrossing(null,(distanceAlong-line)/Math.max(speed,1));
+    playerCrossedFinish();
     return;
   }
   const trigger=grandPrixStageTriggerDistance();
+  if(trackNoticePhase(playerProgress,trigger,false)==='ahead'&&raceFlow.aheadNoticeStage!==gpStageIndex){
+    raceFlow.aheadNoticeStage=gpStageIndex;
+    showTrackNotice(t('gp.notice.ahead'),t('gp.notice.next',{name:trackDisplayName(gpRoute[gpStageIndex+1])}),TRACK_NOTICE_AHEAD_S,'ahead');
+  }
   if(playerProgress<trigger)return;
   const split=Math.max(0,elapsed-lapStartedAt);completedLapTimes.push(split);lapStartedAt=elapsed;lastCompletedLap++;
-  transitionGrandPrixStage(playerProgress);
+  if(transitionGrandPrixStage(playerProgress)&&raceFlow.changedNoticeStage!==gpStageIndex){
+    // Same physics step as the world swap: the notice names the track that was just loaded.
+    raceFlow.changedNoticeStage=gpStageIndex;
+    showTrackNotice(t('gp.notice.checkpoint',{n:gpStageIndex,total:gpRoute.length-1}),t('gp.notice.changed',{name:trackDisplayName(gpRoute[gpStageIndex])}),TRACK_NOTICE_CHANGED_S,'changed');
+  }
+}
+// ---------------------------------------------------------------------------
+// 2.2.5 race flow: checkpoint gates, track notices, shared finish line, parc fermé,
+// skip / final classification. Pure rules live in systems/RaceFlow.ts.
+const FINAL_STRUCTURE_BUILD_M=700,PARC_FOLLOW_MARGIN_M=1.0,PARC_CORRIDOR_MARGIN_M=1.5,PARC_LATERAL_MARGIN_M=.35,PARC_RESULTS_FALLBACK_S=16,PARC_FREE_BRAKE=14,PARC_SOFT_BRAKE=9.5,PARC_EMERGENCY_BRAKE=30,PARC_LAT_ACCEL=6;
+let raceGateGroup=null;
+function createRaceFlowState(){return {aheadNoticeStage:-1,changedNoticeStage:-1,noticeTimer:0,noticeKind:'',noticeLog:[],gate:null,seamGate:null,finishBuilt:false,finishLine:NaN,seams:[],pending:[],finishCount:0,parc:[],parcById:new Map(),parcActive:false,allParked:false,classification:null,finalized:false,finalizedBy:'',finalizedAt:NaN,finalizeCalls:0,resultsShown:false,skipVisible:false,skipPresses:0,ignoredSkipPresses:0,playerYawOffset:0,cameraBlend:0,minClearance:Infinity,maxStep:0,slotMismatch:0,uiTimer:0};}
+let raceFlow=createRaceFlowState();
+function finishLineDistance(){return raceStartDistance+trackLength;}
+function playerCourseDistance(){return gpCompletedDistance+distanceAlong-raceStartDistance;}
+function rivalCourseDistance(rival){return gpCompletedDistance+rival.distance-raceStartDistance;}
+function seamsPassed(course){let n=0;for(const seam of raceFlow.seams)if(course>=seam-1e-6)n++;return n;}
+function gateSpec(accent){return {roadWidth:ROAD_WIDTH,groundY:Number.isFinite(trackWorld.userData.groundY)?trackWorld.userData.groundY:-5,accent:accent??trackWorld.userData.accent??0x38d8ff};}
+function clearRaceGates(){
+  if(raceGateGroup){raceGateGroup.parent?.remove(raceGateGroup);disposeTrackGroup(raceGateGroup);raceGateGroup=null;}
+  raceFlow.gate=null;raceFlow.seamGate=null;raceFlow.finishBuilt=false;
+}
+function placeRaceGates(seam=null){
+  clearRaceGates();
+  if(gameMode!=='grandprix'||!gpRoute.length)return;
+  raceGateGroup=new THREE.Group();raceGateGroup.name='gp-race-gates';trackWorld.add(raceGateGroup);
+  if(seam){
+    // The gate the player just drove through stays at the same world position on the new track.
+    const group=buildCheckpointGate(THREE,trackFrameAt(seam.distance),gateSpec(seam.accent),seam.label,seam.stageText);
+    raceGateGroup.add(group);raceFlow.seamGate={group,distance:seam.distance};
+  }
+  if(gpStageIndex<gpRoute.length-1){
+    const distance=raceStartDistance+grandPrixStageTriggerDistance(),label=TRACKS[gpRoute[gpStageIndex+1]].name,stageText=`${gpStageIndex+1} \u25B8 ${gpStageIndex+2}`,spec=gateSpec();
+    const group=buildCheckpointGate(THREE,trackFrameAt(distance),spec,label,stageText);
+    raceGateGroup.add(group);raceFlow.gate={group,distance,label,stageText,accent:spec.accent};
+  }else if(!seam)buildFinishStructures();
+}
+function buildFinishStructures(){
+  if(raceFlow.finishBuilt||!raceGateGroup)return;
+  const line=finishLineDistance(),spec=gateSpec();
+  raceGateGroup.add(buildFinishArch(THREE,trackFrameAt(line),spec));
+  for(const metres of [300,200,100])raceGateGroup.add(buildDistanceBoard(THREE,trackFrameAt(line-metres),spec,metres));
+  raceGateGroup.add(buildParcFerme(THREE,parcLayout(GRID_SIZE).map(slot=>({position:slot.position,lane:slot.lane,frame:trackFrameAt(line+slot.along)}))));
+  raceFlow.finishBuilt=true;raceFlow.finishLine=line;
+}
+function updateFinalStageStructures(playerProgress){
+  if(raceFlow.finishBuilt||playerProgress<FINAL_STRUCTURE_BUILD_M)return;
+  // The seam gate is far behind the camera by now; the parc zone wraps onto the same stretch.
+  if(raceFlow.seamGate){raceGateGroup?.remove(raceFlow.seamGate.group);disposeTrackGroup(raceFlow.seamGate.group);raceFlow.seamGate=null;}
+  buildFinishStructures();
+}
+function trackNoticeElement(){return $opt('trackNotice');}
+function showTrackNotice(kicker,title,seconds,kind){
+  const el=trackNoticeElement();
+  raceFlow.noticeTimer=seconds;raceFlow.noticeKind=kind;
+  raceFlow.noticeLog.push({kind,kicker,title,stage:gpStageIndex,elapsed:Number(elapsed.toFixed(3))});
+  if(!el)return;
+  el.querySelector('.track-notice-kicker').textContent=kicker;el.querySelector('.track-notice-title').textContent=title;
+  el.dataset.kind=kind;el.classList.add('show');
+}
+function hideTrackNotice(){raceFlow.noticeTimer=0;raceFlow.noticeKind='';trackNoticeElement()?.classList.remove('show');}
+function updateTrackNotice(dt){if(raceFlow.noticeTimer>0){raceFlow.noticeTimer-=dt;if(raceFlow.noticeTimer<=0)hideTrackNotice();}}
+function queueFinishCrossing(rival,overshootSeconds){raceFlow.pending.push({rival,over:clamp(Number.isFinite(overshootSeconds)?overshootSeconds:0,0,PHYSICS_FIXED_DT)});}
+function commitFinishCrossings(){
+  if(!raceFlow.pending.length)return;
+  // Several cars may cross inside one physics step: order them by the exact crossing instant.
+  const batch=raceFlow.pending.splice(0).sort((a,b)=>b.over-a.over);
+  for(const item of batch){
+    const time=Math.max(0,elapsed-item.over);
+    if(item.rival){item.rival.finishTime=time;item.rival.finished=true;}
+    else{playerFinishTime=time;completedLapTimes.push(Math.max(0,time-lapStartedAt));}
+    addParcAgent(item.rival,++raceFlow.finishCount,'finisher');
+  }
+}
+function playerCrossedFinish(){
+  playerFinished=true;playerFinishWait=0;gpTotalRaceDistance=gpCompletedDistance+trackLength;lastCompletedLap++;
+  // Driving ends here: drift, nitro and steering input are released without any pose snap.
+  const roadYaw=trackYawAt(distanceAlong),bodyYaw=playerBodyYaw(vehicleYaw,driftAngle);
+  raceFlow.playerYawOffset=wrapAngle(bodyYaw-roadYaw);
+  if(drifting||wasDriftingAudio)playSfx('driftOff');
+  drifting=false;wasDriftingAudio=false;wasUsingNitroAudio=false;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;playerDriftExitTimer=0;
+  boostTimer=0;steerInput=0;vehicleYawRate=0;playerDriftSlip=0;driftAngle=0;playerSpecialTimer=0;playerCruiseTimer=0;
+  vehicleYaw=wrapAngle(roadYaw+raceFlow.playerYawOffset);
+  for(const flame of flames){flame.visible=false;}if(nitroLight)nitroLight.intensity=0;if(underGlow)underGlow.intensity=18;
+  $opt('driftBadge')?.classList.remove('active');$('speedFx').className='speed-fx';$opt('driveState')&&($('driveState').textContent=t('hud.finished'));
+  showToast(t('hud.parcFerme'));
+}
+function addParcAgent(rival,position,kind){
+  const isPlayer=!rival,id=isPlayer?'player':rival.id;
+  if(raceFlow.parcById.has(id))return raceFlow.parcById.get(id);
+  const slot=parcSlot(position),env=vehicleEnvelope(isPlayer?selectedCar:rival.style,0);
+  const s=isPlayer?distanceAlong:rival.distance,lane=isPlayer?laneOffset:rival.laneOffset,prevLane=isPlayer?playerPreviousLaneOffset:rival.previousLaneOffset,v=isPlayer?speed:rival.speed;
+  const target=finishLineDistance()+slot.along;
+  const cap=kind==='finisher'?Math.max(v,35):Math.max(30,v,Math.min(130,(target-s)/8));
+  const agent={id,isPlayer,rival,position,kind,slot,targetS:target,targetLane:slot.lane,s,lane,speed:v,latVel:clamp((lane-prevLane)/PHYSICS_FIXED_DT,-12,12),yawOffset:isPlayer?raceFlow.playerYawOffset:(rival.driftAngle||0),cap,halfLength:env.halfLength,halfWidth:env.halfWidth,laneLimit:roadLaneLimit(isPlayer?selectedCar:rival.style),parked:false,maxStep:0};
+  if(rival){rival.drifting=false;rival.wasDrifting=false;rival.nitroTimer=0;rival.targetLane=slot.lane;}
+  raceFlow.parc.push(agent);raceFlow.parcById.set(id,agent);raceFlow.parcActive=true;raceFlow.allParked=false;
+  return agent;
+}
+function setParcSlot(agent,position){const slot=parcSlot(position);agent.position=position;agent.slot=slot;agent.targetS=finishLineDistance()+slot.along;agent.targetLane=slot.lane;if(agent.rival)agent.rival.targetLane=slot.lane;}
+function updateParcFerme(dt){
+  const agents=raceFlow.parc;if(!agents.length||!raceFlow.parcActive)return;
+  let allParked=true;
+  for(const a of agents){
+    if(a.parked)continue;
+    const s0=a.s,l0=a.lane;
+    let desired=parcTargetSpeed(a.targetS-a.s,a.cap),brake=PARC_FREE_BRAKE,soft=Infinity;
+    // Queue rules (no overtaking that could block a slot, no overlap):
+    //  - a car that overlaps another laterally right now keeps its full length behind it (hard);
+    //  - inside one slot column (odd / even positions) finishing order is kept: never pass a better position;
+    //  - a car whose path to its slot lane will cross another car's path drops back gently (soft).
+    for(const b of agents){
+      if(b===a||b.s<a.s)continue;
+      const overlapNow=Math.abs(a.lane-b.lane)<a.halfWidth+b.halfWidth+PARC_LATERAL_MARGIN_M;
+      const sameColumn=(b.position&1)===(a.position&1)&&b.position<a.position;
+      if(overlapNow||sameColumn){
+        const gap=b.s-a.s-(overlapNow?a.halfLength+b.halfLength:0)-PARC_FOLLOW_MARGIN_M,limit=followSpeedLimit(gap,b.speed);
+        if(limit<desired){desired=limit;const need=gap>.05?(a.speed*a.speed-b.speed*b.speed)/(2*gap):PARC_EMERGENCY_BRAKE;brake=Math.max(brake,PARC_BRAKE_MAX,Math.min(PARC_EMERGENCY_BRAKE,need));}
+        continue;
+      }
+      const aLo=Math.min(a.lane,a.targetLane)-a.halfWidth,aHi=Math.max(a.lane,a.targetLane)+a.halfWidth;
+      const bLo=Math.min(b.lane,b.targetLane)-b.halfWidth,bHi=Math.max(b.lane,b.targetLane)+b.halfWidth;
+      if(aLo<bHi+.5&&bLo<aHi+.5)soft=Math.min(soft,followSpeedLimit(b.s-a.s-(a.halfLength+b.halfLength)-PARC_FOLLOW_MARGIN_M,b.speed));
+    }
+    a.speed=approachSpeed(a.speed,desired,dt,PARC_ACCEL,brake);
+    if(soft<a.speed)a.speed=Math.max(soft,a.speed-PARC_SOFT_BRAKE*dt);
+    a.s=Math.min(a.targetS,a.s+a.speed*dt);if(a.s>=a.targetS)a.speed=0;
+    const latError=a.targetLane-a.lane,latMax=Math.min(4.2,.14*a.speed+1.2);
+    let desiredLat=clamp(latError*1.2,-latMax,latMax);
+    {
+      // Look ahead by the lateral stopping distance of both cars, so a blocked move never drifts into a neighbour.
+      const nv=approachValue(a.latVel,desiredLat,PARC_LAT_ACCEL*dt),next=a.lane+nv*dt+nv*Math.abs(nv)/(2*PARC_LAT_ACCEL);
+      for(const b of agents){
+        if(b===a||Math.abs(b.s-a.s)>=a.halfLength+b.halfLength+PARC_CORRIDOR_MARGIN_M)continue;
+        const bNext=b.lane+b.latVel*Math.abs(b.latVel)/(2*PARC_LAT_ACCEL);
+        const need=a.halfWidth+b.halfWidth+PARC_LATERAL_MARGIN_M,now=Math.abs(b.lane-a.lane),after=Math.min(Math.abs(b.lane-next),Math.abs(bNext-next));
+        if(after<need&&after<now){desiredLat=0;break;}
+      }
+    }
+    a.latVel=approachValue(a.latVel,desiredLat,PARC_LAT_ACCEL*dt);
+    a.lane=clamp(a.lane+a.latVel*dt,-a.laneLimit,a.laneLimit);
+    const heading=Math.atan2(-a.latVel,Math.max(a.speed,3));
+    a.yawOffset=approachAngle(a.yawOffset,lerp(a.yawOffset,heading,1-Math.exp(-dt/.35)),.9,dt);
+    a.maxStep=Math.max(a.maxStep,Math.hypot(a.s-s0,a.lane-l0));raceFlow.maxStep=Math.max(raceFlow.maxStep,a.maxStep);
+    if(a.targetS-a.s<.02&&Math.abs(a.targetLane-a.lane)<.03&&Math.abs(a.yawOffset)<.01&&a.speed<.05){a.parked=true;a.s=a.targetS;a.lane=a.targetLane;a.speed=0;a.latVel=0;a.yawOffset=0;}
+    else allParked=false;
+    applyParcPose(a,dt);
+  }
+  // QA metric: smallest separation seen between any two parc cars (positive = never overlapped).
+  for(let i=0;i<agents.length;i++)for(let j=i+1;j<agents.length;j++){const a=agents[i],b=agents[j];const sep=Math.max(Math.abs(a.s-b.s)-(a.halfLength+b.halfLength),Math.abs(a.lane-b.lane)-(a.halfWidth+b.halfWidth));if(sep<raceFlow.minClearance){raceFlow.minClearance=sep;raceFlow.minPair=`${a.id}@${a.s.toFixed(1)},${a.lane.toFixed(2)}|${b.id}@${b.s.toFixed(1)},${b.lane.toFixed(2)}|t=${elapsed.toFixed(2)}`;}}
+  const everyone=raceFlow.parc.length===GRID_SIZE;
+  raceFlow.allParked=allParked&&everyone;
+  if(raceFlow.allParked)raceFlow.parcActive=false;
+}
+function applyParcPose(a,dt){
+  const f=trackFrameAt(a.s),roadYaw=Math.atan2(-f.tangent.x,-f.tangent.z);
+  if(a.isPlayer){
+    distanceAlong=a.s;laneOffset=a.lane;speed=a.speed;playerPreviousDistance=a.s;playerPreviousLaneOffset=a.lane;vehicleYaw=wrapAngle(roadYaw+a.yawOffset);
+    const pos=f.p.clone().addScaledVector(f.right,a.lane);pos.y=f.p.y+.16;car.position.copy(pos);car.rotation.y=vehicleYaw;car.rotation.z=lerp(car.rotation.z,0,1-Math.exp(-5.8*dt));
+    for(const wheel of wheels){wheel.pivot.rotation.y=wheel.front?clamp(-a.latVel*.05,-.2,.2):0;wheel.tire.rotation.x-=a.speed*dt/.48}
+    // Camera eases from the chase position to a higher, wider view of the parc.
+    if(a.speed<10)raceFlow.cameraBlend=Math.min(1,raceFlow.cameraBlend+dt/3.5);
+    const blend=smoothStep01(raceFlow.cameraBlend),profile=getCameraFollowProfile(cameraMode,clamp(a.speed/performanceFor(selectedCar).maxSpeed,0,1),false);
+    camera.fov=lerp(camera.fov,profile.fieldOfView,1-Math.exp(-3*dt));camera.updateProjectionMatrix();
+    const camYaw=wrapAngle(roadYaw+a.yawOffset*.35),forward=new THREE.Vector3(-Math.sin(camYaw),0,-Math.cos(camYaw));
+    cameraPos.copy(pos).addScaledVector(forward,-lerp(profile.back,26,blend));cameraPos.y+=lerp(profile.height,13,blend);camera.position.lerp(cameraPos,1-Math.exp(-3.6*dt));
+    lookPos.copy(pos).addScaledVector(forward,lerp(profile.lookAhead,4,blend));lookPos.y+=1.5;camera.lookAt(lookPos);
+  }else{
+    const r=a.rival;r.distance=a.s;r.previousDistance=a.s;r.laneOffset=a.lane;r.previousLaneOffset=a.lane;r.speed=a.speed;r.driftAngle=a.yawOffset;r.drifting=false;r.progress=r.distance-r.startDistance;setAICarPose(r,dt);
+  }
+}
+function smoothStep01(x){const v=clamp(x,0,1);return v*v*(3-2*v);}
+function grandPrixEntries(){
+  const live=getLiveStandings(),order=new Map(live.map((r,i)=>[r.id,i]));
+  const bestLap=completedLapTimes.length?Math.min(...completedLapTimes):null;
+  const playerCourse=playerCourseDistance();
+  const entries=[{id:'player',isPlayer:true,name:'YOU',finished:playerFinished,finishTime:playerFinished?playerFinishTime:null,courseDistance:playerCourse,progress:playerCourse,trackIndex:seamsPassed(playerCourse),speed,bestLapTime:bestLap,liveOrder:order.get('player')??0}];
+  for(const rival of aiCars){const course=rivalCourseDistance(rival);entries.push({id:rival.id,isPlayer:false,name:rival.name,finished:!!rival.finished,finishTime:Number.isFinite(rival.finishTime)?rival.finishTime:null,courseDistance:course,progress:course,trackIndex:seamsPassed(course),speed:rival.speed,bestLapTime:Number.isFinite(rival.bestLapTime)?rival.bestLapTime:null,liveOrder:order.get(rival.id)??GRID_SIZE});}
+  return entries;
+}
+function finalizeGrandPrixClassification(reason){
+  raceFlow.finalizeCalls++;
+  if(gameMode!=='grandprix'||raceFlow.finalized||!playerFinished)return false;
+  commitFinishCrossings();
+  const classification=classifyGrandPrix(grandPrixEntries());
+  if(classification.length!==GRID_SIZE||new Set(classification.map(r=>r.position)).size!==GRID_SIZE){console.error('GP classification invalid',classification.length);return false;}
+  raceFlow.classification=classification;raceFlow.finalized=true;raceFlow.finalizedBy=reason;raceFlow.finalizedAt=elapsed;
+  for(const row of classification){
+    if(row.status==='finished'){const agent=raceFlow.parcById.get(row.id);if(agent&&agent.position!==row.position){raceFlow.slotMismatch++;setParcSlot(agent,row.position);}continue;}
+    const rival=aiCars.find(r=>r.id===row.id);if(!rival)continue;
+    rival.retired=true;addParcAgent(rival,row.position,'classified');
+  }
+  raceFlow.parcActive=raceFlow.parc.some(a=>!a.parked);
+  updateSkipButton();
+  return true;
+}
+function maybeShowGrandPrixResults(){
+  if(!raceFlow.finalized||raceFlow.resultsShown)return;
+  if(raceFlow.allParked||elapsed-raceFlow.finalizedAt>=PARC_RESULTS_FALLBACK_S){raceFlow.resultsShown=true;finishRace();}
+}
+function updateSkipButton(){
+  const btn=$opt('gpSkipBtn');
+  const unfinished=gameMode==='grandprix'?aiCars.reduce((n,r)=>n+(r.finished?0:1),0):0;
+  const show=gameMode==='grandprix'&&gameState==='racing'&&skipButtonVisible({playerFinished,waitSeconds:playerFinishWait,unfinishedAi:unfinished,finalized:raceFlow.finalized});
+  raceFlow.skipVisible=show;
+  if(btn&&btn.hidden===show)btn.hidden=!show;
+}
+function requestGrandPrixSkip(){
+  if(!raceFlow.skipVisible){raceFlow.ignoredSkipPresses++;return false;}
+  raceFlow.skipPresses++;
+  return finalizeGrandPrixClassification('skip');
+}
+function stepFinishedGrandPrix(step){
+  elapsed+=step;
+  if(!raceFlow.finalized)updateAICars(step);
+  commitFinishCrossings();
+  playerFinishWait+=step;
+  updateParcFerme(step);
+  if(!raceFlow.finalized){
+    if(aiCars.every(r=>r.finished))finalizeGrandPrixClassification('complete');
+    else if(playerFinishWait>=GP_AUTO_FINALIZE_S)finalizeGrandPrixClassification('timeout');
+  }
+  maybeShowGrandPrixResults();
+}
+function updateFinishedHud(dt){
+  raceFlow.uiTimer-=dt;if(raceFlow.uiTimer>0)return;raceFlow.uiTimer=.25;
+  const standing=getStandings();$('positionText').textContent=String(standing.findIndex(r=>r.isPlayer)+1).padStart(2,'0');
+  updateSpeedDisplay();drawMap();
+}
+function resetRaceFlow(){
+  clearRaceGates();raceFlow=createRaceFlowState();
+  for(const rival of aiCars){rival.retired=false;}
+  trackNoticeElement()?.classList.remove('show');const btn=$opt('gpSkipBtn');if(btn)btn.hidden=true;
+}
+function raceFlowDiagnostics(){
+  return {stage:gpStageIndex,finalized:raceFlow.finalized,finalizedBy:raceFlow.finalizedBy,finalizeCalls:raceFlow.finalizeCalls,skipVisible:raceFlow.skipVisible,skipPresses:raceFlow.skipPresses,ignoredSkipPresses:raceFlow.ignoredSkipPresses,waitSeconds:Number(playerFinishWait.toFixed(2)),
+    notice:{visible:raceFlow.noticeTimer>0,kind:raceFlow.noticeKind,log:raceFlow.noticeLog.slice()},
+    gates:{checkpoint:raceFlow.gate?{distance:raceFlow.gate.distance,label:raceFlow.gate.label,stageText:raceFlow.gate.stageText}:null,seam:raceFlow.seamGate?{distance:raceFlow.seamGate.distance}:null,finishBuilt:raceFlow.finishBuilt,finishLine:raceFlow.finishBuilt?raceFlow.finishLine:finishLineDistance(),groupChildren:raceGateGroup?raceGateGroup.children.length:0,inScene:!!raceGateGroup?.parent},
+    seams:raceFlow.seams.slice(),finishCount:raceFlow.finishCount,classification:raceFlow.classification?raceFlow.classification.map(r=>({id:r.id,position:r.position,status:r.status,finishTime:r.finishTime,courseDistance:Number(r.courseDistance.toFixed(2)),trackIndex:r.trackIndex})):null,
+    parc:raceFlow.parc.map(a=>({id:a.id,position:a.position,kind:a.kind,s:Number(a.s.toFixed(3)),lane:Number(a.lane.toFixed(3)),targetS:Number(a.targetS.toFixed(3)),targetLane:a.targetLane,speed:Number(a.speed.toFixed(3)),yaw:Number(a.yawOffset.toFixed(4)),parked:a.parked,maxStep:Number(a.maxStep.toFixed(3))})),
+    parcActive:raceFlow.parcActive,allParked:raceFlow.allParked,minClearance:Number.isFinite(raceFlow.minClearance)?Number(raceFlow.minClearance.toFixed(3)):null,maxStep:Number(raceFlow.maxStep.toFixed(3)),slotMismatch:raceFlow.slotMismatch,minPair:raceFlow.minPair||'',elapsed:Number(elapsed.toFixed(3)),resultsShown:raceFlow.resultsShown,
+    memory:{geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures},player:{drifting,driftAngle,boostTimer,yawOffset:Number(wrapAngle(vehicleYaw-trackYawAt(distanceAlong)).toFixed(4))}};
 }
 
 function updateStageVisualBlend(dt){
@@ -1278,9 +1526,9 @@ const raceContactStats={aiAi:0,playerAi:0};
 function aiGridSlot(i){return i>=GRID_PLAYER_SLOT?i+1:i}
 function gridSlotsAreUnique(){const slots=new Set([GRID_PLAYER_SLOT]);for(let i=0;i<aiCars.length;i++)slots.add(aiGridSlot(i));return slots.size===GRID_SIZE&&Math.max(...slots)===GRID_SIZE-1}
 function gridSnapshot(){return [{id:'player',slot:GRID_PLAYER_SLOT,row:Math.floor(GRID_PLAYER_SLOT/GRID_COLUMNS),col:GRID_PLAYER_SLOT%GRID_COLUMNS,distance:raceStartDistance,lane:laneOffset},...aiCars.map((r,i)=>{const slot=aiGridSlot(i);return {id:r.id,slot,row:Math.floor(slot/GRID_COLUMNS),col:slot%GRID_COLUMNS,distance:r.startDistance,lane:r.baseLane}})]}
-function setupGrid(){const playerSlot=GRID_PLAYER_SLOT;const rowSpacing=GRID_ROW_SPACING;const playerRow=Math.floor(playerSlot/GRID_COLUMNS);raceStartDistance=-playerRow*rowSpacing;distanceAlong=raceStartDistance;playerPreviousDistance=distanceAlong;laneOffset=gridLaneForColumn(playerSlot%GRID_COLUMNS);playerPreviousLaneOffset=laneOffset;vehicleYaw=trackYawAt(distanceAlong);for(let i=0;i<aiCars.length;i++){const slot=aiGridSlot(i);const row=Math.floor(slot/GRID_COLUMNS),col=slot%GRID_COLUMNS;const rival=aiCars[i];rival.startDistance=-row*rowSpacing;rival.distance=rival.startDistance;rival.previousDistance=rival.distance;rival.previousLaneOffset=rival.laneOffset;rival.baseLane=gridLaneForColumn(col);rival.targetLane=rival.baseLane;rival.laneOffset=clamp(rival.baseLane,-roadLaneLimit(rival.style),roadLaneLimit(rival.style));rival.speed=0;rival.nitro=.22+(i%5)*.09;rival.nitroTimer=0;rival.drifting=false;rival.wasDrifting=false;rival.driftExitTimer=0;rival.barrierHitCooldown=0;rival.specialTimer=0;rival.specialCooldown=0;rival.cruiseTimer=0;rival.launchTimer=rival.special==='street-falcon'?3:0;rival.driftAngle=0;rival.overtakeCooldown=0;rival.finished=false;rival.finishTime=null;rival.bestLapTime=null;rival.progress=0;rival.root.visible=true;setAICarPose(rival,0)} }
+function setupGrid(){const playerSlot=GRID_PLAYER_SLOT;const rowSpacing=GRID_ROW_SPACING;const playerRow=Math.floor(playerSlot/GRID_COLUMNS);raceStartDistance=-playerRow*rowSpacing;distanceAlong=raceStartDistance;playerPreviousDistance=distanceAlong;laneOffset=gridLaneForColumn(playerSlot%GRID_COLUMNS);playerPreviousLaneOffset=laneOffset;vehicleYaw=trackYawAt(distanceAlong);for(let i=0;i<aiCars.length;i++){const slot=aiGridSlot(i);const row=Math.floor(slot/GRID_COLUMNS),col=slot%GRID_COLUMNS;const rival=aiCars[i];rival.startDistance=-row*rowSpacing;rival.distance=rival.startDistance;rival.previousDistance=rival.distance;rival.previousLaneOffset=rival.laneOffset;rival.baseLane=gridLaneForColumn(col);rival.targetLane=rival.baseLane;rival.laneOffset=clamp(rival.baseLane,-roadLaneLimit(rival.style),roadLaneLimit(rival.style));rival.speed=0;rival.nitro=.22+(i%5)*.09;rival.nitroTimer=0;rival.drifting=false;rival.wasDrifting=false;rival.driftExitTimer=0;rival.barrierHitCooldown=0;rival.specialTimer=0;rival.specialCooldown=0;rival.cruiseTimer=0;rival.launchTimer=rival.special==='street-falcon'?3:0;rival.driftAngle=0;rival.overtakeCooldown=0;rival.finished=false;rival.finishQueued=false;rival.retired=false;rival.finishTime=null;rival.bestLapTime=null;rival.progress=0;rival.root.visible=true;setAICarPose(rival,0)} }
 function beginRace(mode='timeattack',reuseGrandPrixRoute=false){
-  inputManager.clear();
+  inputManager.clear();resetRaceFlow();
   gameMode=mode;difficulty=$('difficultySelect').value;playerFinished=false;playerFinishTime=null;playerFinishWait=0;physicsLoop.reset();vehicleYawRate=0;steerInput=0;playerDriftSlip=0;cameraImpactYaw=0;cameraImpactLateral=0;timeAttackRunId=gameMode==='timeattack'?`ta-${Date.now()}-${Math.random().toString(36).slice(2,10)}`:'';
   if(gameMode!=='grandprix'&&(worldNeedsTimeAttackRebuild||selectedTrackIndex!==timeAttackTrackIndex))selectTrack(timeAttackTrackIndex,{silent:true});
   if(gameMode==='grandprix'){
@@ -1297,18 +1545,22 @@ function beginRace(mode='timeattack',reuseGrandPrixRoute=false){
   }else{gpRoute=[];gpStageIndex=0;gpCompletedDistance=0;gpTotalRaceDistance=trackLength;totalLaps=1;}
   initAudio();if(engineCtx&&engineCtx.state==='suspended')engineCtx.resume();
   speed=0;updateSpeedDisplay();nitro=.35;boostTimer=0;vehicleYawRate=0;driftTime=0;driftQualityTime=0;driftQualityElapsed=0;playerSpecialTimer=0;playerSpecialCooldown=0;playerCruiseTimer=0;playerDriftExitTimer=0;playerPreviousDistance=distanceAlong;elapsed=0;drifting=false;driftAngle=0;playerHitCooldown=0;barrierHitCooldown=0;completedLapTimes=[];lastCompletedLap=0;lapStartedAt=0;lastCountdownCue=-1;wasDriftingAudio=false;wasUsingNitroAudio=false;setSoundEnabled(soundEnabled);
-  if(gameMode==='grandprix'){setAIVehicleMode(aiVehicleMode,false);setupGrid();aiFleet.visible=true;$('raceStatusLabel').textContent=t('hud.position');$('positionSuffix').textContent=`/ ${GRID_SIZE}`;$('raceStatusLabel').style.color='#8ea4bc';updateGrandPrixHud();}
+  if(gameMode==='grandprix'){setAIVehicleMode(aiVehicleMode,false);setupGrid();placeRaceGates();aiFleet.visible=true;$('raceStatusLabel').textContent=t('hud.position');$('positionSuffix').textContent=`/ ${GRID_SIZE}`;$('raceStatusLabel').style.color='#8ea4bc';updateGrandPrixHud();}
   else{raceStartDistance=0;distanceAlong=0;laneOffset=0;vehicleYaw=trackYawAt(0);aiFleet.visible=false;$('raceStatusLabel').textContent=t('hud.mode');$('positionSuffix').textContent='';$('positionText').textContent='TA';$('lapCounterLabel').textContent='LAP';$('progressLabel').textContent=t('hud.lapProgress');}
   gameState='countdown';countdownElapsed=0;garageStage.visible=false;setScreen('race');$('recordsScreen').style.display='none';$('howScreen').style.display='none';$('hud').style.display='block';$('soundBtn').style.display='block';$('countdown').style.display='flex';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('resultReward').textContent='';$('raceResults').style.display='none';
   if(gameMode!=='grandprix'){const typeEl=document.querySelector('.top-right .track-type');if(typeEl)typeEl.textContent=`${trackText(selectedTrackIndex,'environment').toUpperCase()} · TIME ATTACK`;}
   updateBestUI();$('lapCounter').textContent=gameMode==='grandprix'?`1 / ${gpRoute.length}`:'1 / 1';updateSpeedDisplay();
 }
 function getStandings(){
+  if(gameMode==='grandprix'&&raceFlow.finalized&&raceFlow.classification)return raceFlow.classification.map(r=>({id:r.id,isPlayer:r.isPlayer,name:r.name,progress:r.courseDistance,speed:r.isPlayer?speed:(aiCars.find(a=>a.id===r.id)?.speed??0),finished:r.finished,finishTime:r.finishTime,bestLapTime:r.bestLapTime}));
+  return getLiveStandings();
+}
+function getLiveStandings(){
   const raceDistance=gameMode==='grandprix'?gpTotalRaceDistance:trackLength*totalLaps;
   const playerProgress=clamp(gpCompletedDistance+distanceAlong-raceStartDistance,0,raceDistance);
   const racers=[{id:'player',isPlayer:true,name:'YOU',progress:playerProgress,speed,finished:playerFinished,finishTime:playerFinished?playerFinishTime:null,bestLapTime:completedLapTimes.length?Math.min(...completedLapTimes):null}];
   for(const rival of aiCars){
-    const progress=clamp(gpCompletedDistance+rival.distance-rival.startDistance,0,raceDistance);
+    const progress=Math.min(raceDistance,gameMode==='grandprix'?rivalCourseDistance(rival):gpCompletedDistance+rival.distance-rival.startDistance);// 2.2.5: same course reference as the player
     racers.push({id:rival.id,isPlayer:false,name:rival.name,progress,speed:rival.speed,finished:!!rival.finished,finishTime:Number.isFinite(rival.finishTime)?rival.finishTime:null,bestLapTime:Number.isFinite(rival.bestLapTime)?rival.bestLapTime:null});
   }
   racers.sort((a,b)=>{
@@ -1373,7 +1625,7 @@ function finishRace(){
   if(gameMode==='timeattack'&&taReward?.bonusTriggered){rewardPanel.classList.add('bonus-pop');playSfx('coin');triggerFlash();}
   $('finishScreen').style.display='flex';$('speedFx').className='speed-fx';
 }
-function goToMenu(){inputManager.clear();gameState='menu';updateAudio();gameMode='timeattack';aiFleet.visible=false;if(worldNeedsTimeAttackRebuild||builtRoadWidth!==roadWidthForMode('timeattack'))selectTrack(timeAttackTrackIndex,{silent:true});raceStartDistance=0;distanceAlong=0;speed=0;updateSpeedDisplay();laneOffset=0;vehicleYaw=trackYawAt(0);elapsed=0;updateTrackUI();$('hud').style.display='none';$('countdown').style.display='none';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('soundBtn').style.display='none';$('speedFx').className='speed-fx';$('lapProgressFill').style.width='0%';screenHistory.length=0;activeScreen='race';enterScreen('menu');}
+function goToMenu(){inputManager.clear();resetRaceFlow();gameState='menu';updateAudio();gameMode='timeattack';aiFleet.visible=false;if(worldNeedsTimeAttackRebuild||builtRoadWidth!==roadWidthForMode('timeattack'))selectTrack(timeAttackTrackIndex,{silent:true});raceStartDistance=0;distanceAlong=0;speed=0;updateSpeedDisplay();laneOffset=0;vehicleYaw=trackYawAt(0);elapsed=0;updateTrackUI();$('hud').style.display='none';$('countdown').style.display='none';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('soundBtn').style.display='none';$('speedFx').className='speed-fx';$('lapProgressFill').style.width='0%';screenHistory.length=0;activeScreen='race';enterScreen('menu');}
 function pauseRace(){if(gameState==='racing'){inputManager.clear();physicsLoop.reset();gameState='paused';updateAudio();$('pauseScreen').style.display='flex';}else if(gameState==='paused'){inputManager.clear();physicsLoop.reset();gameState='racing';updateAudio();$('pauseScreen').style.display='none';}}
 
 // ---------- 2.2.2 UI wiring ----------
@@ -1414,6 +1666,7 @@ $('restartPauseBtn').addEventListener('click',()=>beginRace(gameMode,true));
 $('menuPauseBtn').addEventListener('click',goToMenu);
 $('againBtn').addEventListener('click',()=>beginRace(gameMode,true));
 $('menuFinishBtn').addEventListener('click',goToMenu);
+$('gpSkipBtn').addEventListener('click',event=>{event.currentTarget.blur();requestGrandPrixSkip();});
 $('soundBtn').addEventListener('click',()=>{setSoundEnabled(!soundEnabled);if(soundEnabled)playSfx('click')});
 $('recordsBtn').addEventListener('click',()=>{playSfx('click');openRecords()});
 $opt('settingsRecordsBtn')?.addEventListener('click',()=>{playSfx('click');openRecords()});
@@ -1468,10 +1721,13 @@ inputManager.attach({
 });
 
 const cameraPos=new THREE.Vector3(),lookPos=new THREE.Vector3(),cameraFocus=new THREE.Vector3(),targetQuat=new THREE.Quaternion();
+let qaAutopilot=false;
+// QA autopilot (only reachable through window.GP26_QA): proportional steering toward the road heading.
+function qaAutopilotInput(base){const desired=trackYawAt(distanceAlong+14)+clamp(.03*laneOffset,-.25,.25);const err=wrapAngle(desired-vehicleYaw);return {...base,throttle:true,brake:false,steering:clamp(-err*6,-1,1)};}
 function updateCar(dt){
   const perf=performanceFor(selectedCar);
   const previousDistance=distanceAlong;playerPreviousDistance=previousDistance;playerPreviousLaneOffset=laneOffset;
-  const controls=resolveVehicleInput(inputManager.state);
+  const controls=qaAutopilot?qaAutopilotInput(resolveVehicleInput(inputManager.state)):resolveVehicleInput(inputManager.state);
   const steer=controls.steering,throttle=controls.throttle,brake=controls.brake;
   const steerStrength=clamp((Math.abs(steer)-.12)/.88,0,1);
   const speedQuality=clamp((speed-14)/42,.25,1);
@@ -1697,7 +1953,7 @@ function updateAICars(dt){
     rival.speed=clamp(rival.speed,0,perf.maxSpeed*1.08);
     rival.distance+=rival.speed*dt;
     rival.progress=rival.distance-rival.startDistance;
-    if(gpStageIndex>=gpRoute.length-1&&rival.progress>=trackLength){rival.distance=rival.startDistance+trackLength;rival.progress=trackLength;rival.speed=0;rival.finished=true;rival.finishTime=elapsed;rival.bestLapTime=Number.isFinite(rival.bestLapTime)?rival.bestLapTime:null;setAICarPose(rival,0);continue;}
+    if(gpStageIndex>=gpRoute.length-1&&!rival.finishQueued&&rival.distance>=finishLineDistance()){/* 2.2.5: shared finish line; keep speed, end drift/nitro, hand over to parc fermé */rival.finishQueued=true;rival.finished=true;rival.drifting=false;rival.nitroTimer=0;rival.bestLapTime=Number.isFinite(rival.bestLapTime)?rival.bestLapTime:null;queueFinishCrossing(rival,(rival.distance-finishLineDistance())/Math.max(rival.speed,1));continue;}
     const f=trackFrameAt(rival.distance),ahead=trackCurve.getTangentAt((f.t+48/trackLength)%1).normalize();
     const cross=f.tangent.x*ahead.z-f.tangent.z*ahead.x;
     const aiDriftLimit=driftAngleLimitForSpeed(rival.speed)*.92;// 2.2.4: same speed-based drift-angle curve as the player
@@ -1775,18 +2031,21 @@ function animate(now){
   if(gameState==='racing'){
     physicsLoop.advance(frameDt,step=>{
       if(gameMode==='grandprix'&&playerFinished){
-        elapsed+=step;updateAICars(step);playerFinishWait+=step;
-        if(aiCars.every(r=>r.finished)||playerFinishWait>=30)finishRace();
+        stepFinishedGrandPrix(step);
       }else{
         updateCar(step);
-        if(gameState==='racing'&&gameMode==='grandprix'){updateAICars(step);maybeAdvanceGrandPrix();}
+        if(gameState==='racing'&&gameMode==='grandprix'){updateAICars(step);maybeAdvanceGrandPrix();commitFinishCrossings();updateParcFerme(step);}
       }
     },()=>gameState==='racing');
   }else{
     physicsLoop.reset();
     if(gameState==='garage')updateGarage(frameDt);
+    else if(gameState==='finished'&&raceFlow.parcActive){let remaining=frameDt;while(remaining>1e-6){const h=Math.min(remaining,1/60);updateParcFerme(h);remaining-=h;}}
     else if(gameState!=='paused'&&gameState!=='finished')updateIdle(frameDt);
   }
+  if(gameState==='racing'&&gameMode==='grandprix'&&playerFinished)updateFinishedHud(frameDt);
+  if(gameState!=='paused')updateTrackNotice(frameDt);
+  updateSkipButton();
   updateStageVisualBlend(frameDt);
   if(toastTimer>0){toastTimer-=frameDt;if(toastTimer<=0)$('toast').classList.remove('show')}
   renderer.render(scene,camera);
@@ -1799,7 +2058,25 @@ window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camer
 // Initial placement and camera framing.
 const initial=trackFrameAt(0);vehicleYaw=trackYawAt(0);aiFleet.visible=false;car.position.copy(initial.p);car.position.y=initial.p.y+.16;camera.position.set(initial.p.x-initial.tangent.x*18,initial.p.y+8,initial.p.z-initial.tangent.z*18);camera.lookAt(initial.p.x,initial.p.y+1.5,initial.p.z);
 const startupChecks={version:GAME_INFO.version,i18nReady:typeof t==='function'&&t('menu.ta.title')!=='menu.ta.title',vehiclePreviewReady:typeof VehiclePreview==='function',mainMenuCards:document.querySelectorAll('#menuScreen [data-main-menu]').length===4,vehicleInputController:typeof resolveVehicleInput==='function',inputManagerReady:inputManager.pressedKeyCount===0&&Object.values(inputManager.state).every(value=>value===false),driftBodyYaw:typeof speedDriftBodyAngleTarget==='function'&&Math.abs(speedDriftBodyAngleTarget(1,true,90,1,1))>=.45&&speedDriftBodyAngleTarget(-1,true,90,1,1)>=.45&&Math.abs(speedDriftBodyAngleTarget(1,true,20,1,1))<Math.abs(speedDriftBodyAngleTarget(1,true,90,1,1)),ghostMode:typeof setAIVehicleMode==='function'&&typeof setAIGhostVisuals==='function'&&!!$('aiVehicleModeSelect'),rankRewards:GP_POSITION_REWARDS.length===10&&GP_POSITION_REWARDS[0]===180&&GP_POSITION_REWARDS[9]===100,impactScaledGuardrail:true,actualSpeedHud:typeof updateSpeedDisplay==='function'&&typeof speedKmhText==='function',tracks:TRACKS.length===20,cars:CAR_DATA.length===20,originalFreeCarsPreserved:FREE_VEHICLE_IDS.length===10&&FREE_VEHICLE_IDS.every(id=>CAR_DATA.some(c=>c.id===id)&&!CAR_DATA.find(c=>c.id===id).price),aiOpponents:aiCars.length===AI_OPPONENT_COUNT&&AI_OPPONENT_COUNT===25,gridSize:GRID_SIZE===aiCars.length+1&&GRID_SIZE===26,uniqueAiIds:new Set(aiCars.map(r=>r.id)).size===aiCars.length,uniqueGridSlots:gridSlotsAreUnique(),aiVariationsFinite:aiCars.every(r=>Number.isFinite(r.variation)&&r.variation>=.975&&r.variation<=1.023),allThemes:TRACKS.every(t=>!!TRACK_THEMES[t.theme]),carProfiles:CAR_DATA.every(c=>!!CAR_PROFILES[c.id]),distinctAiModels:new Set(aiCars.map(r=>r.modelSignature)).size===aiCars.length,playerPerformance:BASE_PERFORMANCE.maxSpeed===100&&BASE_PERFORMANCE.acceleration===33.5,driftCharge:BASE_PERFORMANCE.driftChargeRate===.173,economyMigration:economy.schema===3&&economy.ownedVehicleIds.length>=10&&CAR_DATA.some(c=>c.id===economy.equippedVehicleId),newVehiclePricing:CAR_DATA.slice(10).length===10&&CAR_DATA.slice(10).every(c=>c.price>0&&c.price<=2000&&!!c.specialAbility),allVehiclesPricedUniquely:new Set(CAR_DATA.slice(10).map(c=>c.price)).size===10,economyRewardProtection:typeof purchaseVehicle==='function'&&typeof gpRunReward==='function'&&typeof timeAttackReward==='function'&&!('dailyRewardedRuns' in economy)&&GP_ROUND_REWARDS.length===10,physics:typeof cornerTractionState==='function'&&typeof resolveRacerCollision==='function'&&typeof sweptPlanarContact==='function'&&typeof resolveRoadEdgeContact==='function'&&PHYSICS_FIXED_DT===1/120,grandPrixClassification:typeof recordGrandPrixClassification==='function'&&typeof getCareerClassification==='function',trackLength:trackLength>=5200&&trackLength<=5600};
-window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:GAME_INFO.version,gameName:GAME_INFO.name,gridSize:GRID_SIZE,get grid(){return gridSnapshot()},get standings(){return getStandings().map((r,i)=>({position:i+1,id:r.id,progress:Math.round(r.progress*10)/10,speed:Math.round(r.speed*10)/10,finished:r.finished}))},get aiDifficulty(){return difficulty},get contacts(){return {...raceContactStats}},get gameState(){return gameState},get language(){return getLanguage()},get activeScreen(){return activeScreen},get preview(){return vehiclePreview?vehiclePreview.stats():null},startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get road(){return {width:builtRoadWidth,mode:roadWidthMode,gameMode,timeAttackWidth:roadWidthForMode('timeattack'),grandPrixWidth:roadWidthForMode('grandprix'),playerLaneLimit:Math.round(roadLaneLimit(selectedCar)*1000)/1000,aiLaneMax:aiCars.length?Math.round(Math.max(...aiCars.map(r=>Math.abs(r.laneOffset)))*1000)/1000:0}},get handling(){return {speed:Math.round(speed*100)/100,yawRate:Math.round(vehicleYawRate*10000)/10000,driftAngle:Math.round(driftAngle*10000)/10000,drifting,steerInput:Math.round(steerInput*1000)/1000,laneOffset:Math.round(laneOffset*1000)/1000}},get coins(){return economy.coins},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null}});
+window.ULTIMATE_RACING_DIAGNOSTICS=Object.freeze({version:GAME_INFO.version,gameName:GAME_INFO.name,gridSize:GRID_SIZE,get grid(){return gridSnapshot()},get standings(){return getStandings().map((r,i)=>({position:i+1,id:r.id,progress:Math.round(r.progress*10)/10,speed:Math.round(r.speed*10)/10,finished:r.finished}))},get aiDifficulty(){return difficulty},get contacts(){return {...raceContactStats}},get gameState(){return gameState},get language(){return getLanguage()},get activeScreen(){return activeScreen},get preview(){return vehiclePreview?vehiclePreview.stats():null},startupChecks:Object.freeze(startupChecks),get status(){return Object.values(startupChecks).every(Boolean)?'PASS':'CHECK'},get currentTrack(){return selectedTrack.name},get trackLength(){return Math.round(trackLength)},get carCount(){return CAR_DATA.length},get aiCount(){return aiCars.length},get physicsHz(){return 1/PHYSICS_FIXED_DT},get road(){return {width:builtRoadWidth,mode:roadWidthMode,gameMode,timeAttackWidth:roadWidthForMode('timeattack'),grandPrixWidth:roadWidthForMode('grandprix'),playerLaneLimit:Math.round(roadLaneLimit(selectedCar)*1000)/1000,aiLaneMax:aiCars.length?Math.round(Math.max(...aiCars.map(r=>Math.abs(r.laneOffset)))*1000)/1000:0}},get handling(){return {speed:Math.round(speed*100)/100,yawRate:Math.round(vehicleYawRate*10000)/10000,driftAngle:Math.round(driftAngle*10000)/10000,drifting,steerInput:Math.round(steerInput*1000)/1000,laneOffset:Math.round(laneOffset*1000)/1000}},get coins(){return economy.coins},get renderer(){return renderer.info.render?{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}:null},get raceFlow(){return raceFlowDiagnostics()}});
+// 2.2.5 QA-only hooks (test automation). Installed only when the page URL has ?qa=1; never in normal play.
+if(new URLSearchParams(location.search).get('qa')==='1'){
+  const warpRivals=m=>{for(const r of aiCars){if(r.finished)continue;r.distance+=m;r.previousDistance=r.distance;r.progress=r.distance-r.startDistance;}};
+  const warpPlayer=m=>{distanceAlong+=m;playerPreviousDistance=distanceAlong;};
+  window.GP26_QA=Object.freeze({
+    autopilot(on=true){qaAutopilot=!!on;return qaAutopilot;},
+    warpField(m){warpPlayer(m);warpRivals(m);},
+    warpPlayer,warpAI:warpRivals,
+    placeAIBeforeLine(ids,gaps){const line=finishLineDistance();ids.forEach((id,i)=>{const r=aiCars.find(c=>c.id===id);if(!r||r.finished)return;r.distance=line-gaps[i];r.previousDistance=r.distance;r.progress=r.distance-r.startDistance;});},
+    warpAIById(ids,m){for(const r of aiCars){if(r.finished||!ids.includes(r.id))continue;r.distance+=m;r.previousDistance=r.distance;r.progress=r.distance-r.startDistance;}},
+    setSpeed(v){speed=Number(v)||0;},
+    setAISpeed(v){for(const r of aiCars)if(!r.finished)r.speed=Number(v)||0;},
+    toCheckpoint(before=200){const d=raceStartDistance+grandPrixStageTriggerDistance()-before;const delta=d-distanceAlong;warpPlayer(delta);warpRivals(delta);return delta;},
+    toFinish(before=150,aiBehind=0){const d=finishLineDistance()-before;const delta=d-distanceAlong;warpPlayer(delta);warpRivals(delta-aiBehind);return delta;},
+    skip(){return requestGrandPrixSkip();},
+    finalize(reason='qa'){return finalizeGrandPrixClassification(reason);}
+  });
+}
 console.info(`${GAME_INFO.name} ${GAME_INFO.version} ready. QA:`,startupChecks,'Tracks:',TRACKS.length,'Selected track:',selectedTrack.name,'Cars:',CAR_DATA.length,'AI opponents:',aiCars.length,'Player baseline:',BASE_PERFORMANCE,'Track length:',Math.round(trackLength),'m');
 window.__UR_MAIN_READY__=true;
 window.__UR_FALLBACK_ACTIVE__=false;

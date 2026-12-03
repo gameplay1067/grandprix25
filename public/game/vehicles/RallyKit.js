@@ -71,7 +71,7 @@ function numberMaterial(THREE, value, accent) {
     return material;
 }
 /** Merge already-transformed geometries (position/normal, plus uv when every part has it). */
-function mergeGeometries(THREE, geometries) {
+export function mergeGeometries(THREE, geometries) {
     const parts = geometries.map(g => (g.index ? g.toNonIndexed() : g));
     const withUv = parts.every(g => !!g.getAttribute('uv'));
     let count = 0;
