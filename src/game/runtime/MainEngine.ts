@@ -12,6 +12,7 @@ import { getCameraFollowProfile } from '../rendering/Camera.js';
 import { pickUniqueTrackIndices, clampTrackIndex } from '../tracks/TrackManager.js';
 import { getVehicleAtIndex, getVehicleIndexById } from '../vehicles/CarManager.js';
 import { TRACKS, TRACK_THEMES } from '../tracks/TrackData.js';
+import { buildRallyKit, rallyArchetypeFor, rallyTrackHalfWidth, mergeStaticChildren } from '../vehicles/RallyKit.js';
 import { CAR_DATA, BASE_PERFORMANCE, CAR_PROFILES, playerSpecial, performanceFor, vehicleEnvelope } from '../vehicles/CarData.js';
 import { getAIDifficultyConfig } from '../ai/AIDifficulty.js';
 import { wrapAngle, driftBodyAngleTarget, playerBodyYaw, cornerTractionState } from '../physics/DriftSystem.js';
@@ -805,15 +806,18 @@ function buildPlayerCar(style){
     add(new THREE.BoxGeometry(.78,.22,.72),accentMat,0,1.56,.32);
     add(new THREE.BoxGeometry(.5,.12,.5),trimMat,0,1.69,.32);
   }
-  // Wing height and width differ by model profile.
-  if(style.wing>0){
+  // GRANDPRIX 26 rally kit (visual only): flares, bumpers, lamps, scoop, spoiler, flaps, number boards.
+  const rally=buildRallyKit(THREE,{archetype:rallyArchetypeFor(style.id),width:w,length:L,glassY:1.34,glassH:.56,glassW:style.cabinW*.92,glassL:style.cabinL*.92,cabinZ:.12,roofH:style.roofH,roofL:style.cabinL*.94,roofW:style.cabinW*1.02,wing:style.wing,frontWheelZ:-L*.35,rearWheelZ:L*.36,wheelRadius:.48,number:Number(String(style.id).replace(/\D/g,''))||1,accent:style.accent,livery:true,castShadow:true},{body:bodyMat,accent:accentMat,trim:trimMat});
+  root.add(rally.group);
+  // Wing height and width differ by model profile (speed/power rally cars with a small stock wing use the rally wing instead).
+  if(style.wing>0&&!rally.replacesWing){
     const wingWidth=w*(style.wing===4?.98:(style.wing===3?.78:.7));
     add(new THREE.BoxGeometry(wingWidth,.14,.38),accentMat,0,style.wing>=3?1.62:1.38,L*.48);
     if(style.wing>=2){for(const side of [-1,1])add(new THREE.BoxGeometry(.12,.42,.14),trimMat,side*wingWidth*.34,style.wing>=3?1.42:1.2,L*.47);}
   }
   const localWheels=[];
   const tireGeo=new THREE.CylinderGeometry(.48,.48,.34,20),rimGeo=new THREE.CylinderGeometry(.27,.27,.355,16),hubGeo=new THREE.CylinderGeometry(.1,.1,.37,12);
-  for(const x of [-w*.255,w*.255])for(const z of [-L*.29,L*.3]){
+  for(const x of [-rally.trackHalf,rally.trackHalf])for(const z of [-L*.29,L*.3]){
     const pivot=new THREE.Group();pivot.position.set(x,.48,z<0?-L*.35:L*.36);root.add(pivot);
     const tire=new THREE.Mesh(tireGeo,rubberMat);tire.rotation.z=Math.PI/2;tire.castShadow=true;pivot.add(tire);
     const rim=new THREE.Mesh(rimGeo,new THREE.MeshStandardMaterial({color:style.accent,metalness:.94,roughness:.2}));rim.rotation.z=Math.PI/2;pivot.add(rim);
@@ -885,7 +889,8 @@ function makeAICar(index){
   const trimMat=new THREE.MeshStandardMaterial({color:0x101923,metalness:.82,roughness:.32});
   const add=(geo,mat,x,y,z,parent=root)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=false;m.receiveShadow=false;parent.add(m);return m};
   const bodyGeo=createHypercarHullGeometry(width,length);
-  add(bodyGeo,bodyMat,0,.76,0);
+  // 2.2.3b: the hull now sits on the chassis like the player car (it previously floated at y+.76 and hid the cabin).
+  add(bodyGeo,bodyMat,0,0,0);
   // Different nose, cabin, deck and shoulder dimensions create real silhouette differences.
   const noseLength=length*(.50+((index+1)%4)*.045),noseWidth=width*(.68+((index*2)%4)*.035);
   add(new THREE.BoxGeometry(noseWidth,.16,noseLength),bodyMat,0,.985,-length*.38);
@@ -901,8 +906,11 @@ function makeAICar(index){
   if(kit==='fin'){const fin=add(new THREE.BoxGeometry(.16,.58,length*.42),accentMat,0,1.12,.30);fin.rotation.x=.06;}
   if(kit==='scoop')add(new THREE.BoxGeometry(.72,.20,.72),accentMat,0,1.58,.18);
   const wingKind=(style.wing+index+variant)%5;
-  if(wingKind===1)add(new THREE.BoxGeometry(width*.66,.12,.30),accentMat,0,1.18,length*.54);
-  else if(wingKind>=2){const wingW=width*(wingKind===4?1.02:wingKind===3?.92:.78),wingY=wingKind===4?1.78:wingKind===3?1.60:1.42;
+  const cabinZ=.10+((index%4)-1.5)*.12,glassH=.50+((index%3)*.045);
+  const rally=buildRallyKit(THREE,{archetype:rallyArchetypeFor(style.id),width,length,glassY:1.30,glassH,glassW:cabinW,glassL:cabinL,cabinZ,roofH,roofL:cabinL*.82,roofW:cabinW*.88,wing:wingKind,frontWheelZ:-length*.34,rearWheelZ:length*.35,wheelRadius:.425+(index%5)*.022,number:index+1,accent:style.accent,livery:false,castShadow:false},{body:bodyMat,accent:accentMat,trim:trimMat});
+  root.add(rally.group);
+  if(!rally.replacesWing&&wingKind===1)add(new THREE.BoxGeometry(width*.66,.12,.30),accentMat,0,1.18,length*.54);
+  else if(!rally.replacesWing&&wingKind>=2){const wingW=width*(wingKind===4?1.02:wingKind===3?.92:.78),wingY=wingKind===4?1.78:wingKind===3?1.60:1.42;
     add(new THREE.BoxGeometry(wingW,.13,.40),accentMat,0,wingY,length*.50);
     for(const side of [-1,1])add(new THREE.BoxGeometry(.12,.42,.16),trimMat,side*wingW*.34,wingY-.24,length*.48);
   }
@@ -918,7 +926,7 @@ function makeAICar(index){
   const aiWheelGeo=new THREE.CylinderGeometry(wheelRadius,wheelRadius,.33,18);
   const aiRimGeo=new THREE.CylinderGeometry(wheelRadius*.58,wheelRadius*.58,.345,wheelSegments);
   const hubGeo=new THREE.CylinderGeometry(.105,.105,.35,10);
-  for(const x of [-width*.265,width*.265])for(const z of [-length*.34,length*.35]){
+  for(const x of [-rally.trackHalf,rally.trackHalf])for(const z of [-length*.34,length*.35]){
     const pivot=new THREE.Group();pivot.position.set(x,.47,z);root.add(pivot);
     const tire=new THREE.Mesh(aiWheelGeo,aiRubberMat);tire.rotation.z=Math.PI/2;pivot.add(tire);
     const rim=new THREE.Mesh(aiRimGeo,aiRimMat.clone());rim.material.color.setHex(index%2?style.accent:0xc5d4e3);rim.rotation.z=Math.PI/2;pivot.add(rim);
@@ -926,9 +934,10 @@ function makeAICar(index){
     if(index%3===0){for(let spoke=0;spoke<5;spoke++){const bar=new THREE.Mesh(new THREE.BoxGeometry(.035,.22,.045),accentMat);bar.position.set(0,Math.sin(spoke*Math.PI*2/5)*wheelRadius*.35,Math.cos(spoke*Math.PI*2/5)*wheelRadius*.35);bar.rotation.x=spoke*Math.PI*2/5;pivot.add(bar);}}
     wheelPivots.push({pivot,front:z<0,tire});
   }
+  mergeStaticChildren(THREE,root,false);
   aiFleet.add(root);
   const envelope={halfWidth:width*.56+.24,halfLength:length*.88+.42};
-  const modelSignature=[width.toFixed(3),length.toFixed(3),noseLength.toFixed(3),noseWidth.toFixed(3),cabinW.toFixed(3),cabinL.toFixed(3),roofH.toFixed(3),kit,wingKind,wheelRadius.toFixed(3),wheelSegments].join('|');
+  const modelSignature=[width.toFixed(3),length.toFixed(3),noseLength.toFixed(3),noseWidth.toFixed(3),cabinW.toFixed(3),cabinL.toFixed(3),roofH.toFixed(3),kit,wingKind,rally.group.userData.rallyArchetype,wheelRadius.toFixed(3),wheelSegments].join('|');
   root.userData.aiModelSignature=modelSignature;
   return {index,id:`rival-${String(index+1).padStart(2,'0')}`,name:`RIVAL-${String(index+1).padStart(2,'0')}`,carStyle:style.id,style,performance:performanceFor(style),variation:.975+(index%9)*.006,envelope,modelSignature,root,wheelPivots,bodyMat,distance:0,previousDistance:0,startDistance:0,laneOffset:0,previousLaneOffset:0,baseLane:0,targetLane:0,speed:0,nitro:.22+(index%5)*.09,nitroTimer:0,drifting:false,wasDrifting:false,driftExitTimer:0,specialTimer:0,specialCooldown:0,cruiseTimer:0,launchTimer:0,special:CAR_PROFILES[style.id]?.special||'',driftAngle:0,overtakeCooldown:0,finished:false,finishTime:null,bestLapTime:null,progress:0};
 }
