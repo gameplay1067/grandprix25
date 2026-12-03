@@ -52,6 +52,19 @@ export function playerSpecial(style: VehicleDefinition){return CAR_PROFILES[styl
 
 export function performanceFor(style: VehicleDefinition): VehiclePerformance{const p=CAR_PROFILES[style.id]||CAR_PROFILES['UR-X01'];return {maxSpeed:BASE_PERFORMANCE.maxSpeed*p.maxSpeed,acceleration:BASE_PERFORMANCE.acceleration*p.acceleration,braking:BASE_PERFORMANCE.braking*p.braking,handling:BASE_PERFORMANCE.handling*p.handling,driftHandling:BASE_PERFORMANCE.driftHandling*p.drift,nitroPower:BASE_PERFORMANCE.nitroPower*p.nitro,nitroAcceleration:BASE_PERFORMANCE.nitroAcceleration*p.nitro,offRoadSpeedLoss:BASE_PERFORMANCE.offRoadSpeedLoss,driftSpeedLoss:BASE_PERFORMANCE.driftSpeedLoss/p.grip,driftChargeRate:BASE_PERFORMANCE.driftChargeRate*p.charge,grip:p.grip,special:p.special||''};}
 
-export function vehicleEnvelope(style: Pick<VehicleDefinition, 'width' | 'length'>,yawError=0): VehicleEnvelope{const halfWidth=style.width*.56+.24,halfLength=style.length*.88+.42,c=Math.abs(Math.cos(yawError)),s=Math.abs(Math.sin(yawError));return {halfWidth:halfWidth*c+halfLength*s,halfLength:halfLength*c+halfWidth*s};}
+/**
+ * 2.2.4 realistic rally proportions: CarData `width` is a design value; the rendered body is
+ * `width * BODY_WIDTH_SCALE` wide. The old body was ~1.6x longer than wide (a real rally car is
+ * ~2.2x). The collision envelope uses the same scaled width so the model and the hit box always match.
+ * Stats, prices and racerCollisionMass (handling weight) still use the unscaled CarData values.
+ */
+export const BODY_WIDTH_SCALE = 0.76;
+export function bodyWidthFor(width: number): number{return width*BODY_WIDTH_SCALE;}
+/** Wheel positions as a share of CarData length (2.2.4: longer wheelbase, shorter overhangs). */
+export const WHEELBASE_FRONT = 0.40, WHEELBASE_REAR = 0.41;
+/** Greenhouse length multiplier: the old cabin covered ~22% of the body length (real cars ~40%). Visual only. */
+export const CABIN_LENGTH_SCALE = 1.42;
+
+export function vehicleEnvelope(style: Pick<VehicleDefinition, 'width' | 'length'>,yawError=0): VehicleEnvelope{const halfWidth=bodyWidthFor(style.width)*.56+.24,halfLength=style.length*.88+.42,c=Math.abs(Math.cos(yawError)),s=Math.abs(Math.sin(yawError));return {halfWidth:halfWidth*c+halfLength*s,halfLength:halfLength*c+halfWidth*s};}
 
 export interface VehicleEnvelope { readonly halfWidth: number; readonly halfLength: number; }

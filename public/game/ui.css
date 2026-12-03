@@ -269,3 +269,23 @@ button{font-family:inherit}
   .garage-layout{grid-template-rows:none}
   .garage-layout>.setup-panel{height:auto;max-height:none}
 }
+
+/* 2.2.4 hidden password / secret coin producer (reuses menu panel styling) */
+#menuScreen [data-coin-chip]{cursor:default;user-select:none;-webkit-user-select:none}
+.secret-entry{align-self:flex-start;margin-top:12px;text-transform:lowercase;letter-spacing:.16em}
+.secret-entry[hidden]{display:none}
+.secret-layout{flex:1 1 auto;min-height:0;display:flex;align-items:flex-start;justify-content:center;padding:18px;overflow:auto}
+.secret-panel{width:min(520px,100%);gap:12px}
+.secret-input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--ur-line);background:rgba(4,10,20,.75);color:#eaf6ff;font:inherit;font-size:15px;letter-spacing:.08em;outline:none}
+.secret-input:focus{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan)}
+.secret-error{margin:0;color:#ff7a8a;font-size:13px;font-weight:700;letter-spacing:.04em}
+.secret-error[hidden]{display:none}
+.secret-balance{display:flex;align-items:baseline;gap:10px;color:#ffe6a6}
+.secret-balance b{font-size:30px;color:#fff7dc;font-variant-numeric:tabular-nums}
+.secret-balance span{font-size:10px;letter-spacing:.18em;font-weight:900}
+.secret-row{display:flex;flex-wrap:wrap;gap:8px}
+.secret-row>button{flex:1 1 auto}
+.secret-diff{display:flex;gap:18px;font-size:11px;letter-spacing:.12em;color:#9fb4cc}
+.secret-diff b{color:#eaf6ff;font-variant-numeric:tabular-nums;margin-left:6px}
+.secret-status{margin:0;min-height:1.3em;font-size:12px;color:#8fe3b0}
+.secret-status[data-state="error"]{color:#ff7a8a}

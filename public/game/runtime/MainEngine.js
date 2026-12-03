@@ -11,9 +11,10 @@ import { pickUniqueTrackIndices, clampTrackIndex } from '../tracks/TrackManager.
 import { getVehicleAtIndex, getVehicleIndexById } from '../vehicles/CarManager.js';
 import { TRACKS, TRACK_THEMES } from '../tracks/TrackData.js';
 import { buildRallyKit, rallyArchetypeFor, mergeStaticChildren } from '../vehicles/RallyKit.js';
-import { CAR_DATA, BASE_PERFORMANCE, CAR_PROFILES, playerSpecial, performanceFor, vehicleEnvelope } from '../vehicles/CarData.js';
+import { CAR_DATA, BASE_PERFORMANCE, CAR_PROFILES, playerSpecial, performanceFor, vehicleEnvelope, bodyWidthFor, WHEELBASE_FRONT, WHEELBASE_REAR, CABIN_LENGTH_SCALE } from '../vehicles/CarData.js';
 import { getAIDifficultyConfig } from '../ai/AIDifficulty.js';
-import { wrapAngle, driftBodyAngleTarget, playerBodyYaw, cornerTractionState } from '../physics/DriftSystem.js';
+import { wrapAngle, playerBodyYaw, cornerTractionState, steeringYawRateForSpeed, steeringResponseForSpeed, speedDriftBodyAngleTarget, driftSlipScaleForSpeed, driftAngleLimitForSpeed, approachAngle } from '../physics/DriftSystem.js';
+import { installSecretCoinProducer } from '../systems/SecretCoinProducer.js';
 import { resolveRoadEdgeContact, sweptLongitudinalContact, sweptPlanarContact, resolveRacerCollision } from '../physics/CollisionSystem.js';
 import { speedKmhText } from '../physics/VehiclePhysics.js';
 import { GP_STAGE_TRIGGER_RATIO, grandPrixStageTriggerDistance as getGrandPrixStageTriggerDistance, grandPrixExpectedTotal as getGrandPrixExpectedTotal } from '../systems/GrandPrixSystem.js';
@@ -103,7 +104,13 @@ export async function startMainEngine() {
     // Set once all UI state exists, so early world-building calls cannot touch uninitialised bindings.
     let uiReady = false;
     let trackControl = [], trackCurve = null, trackLength = 1, mapCache = null;
-    const ROAD_WIDTH = GAME_CONFIG.roadWidth, roadSamples = GAME_CONFIG.roadSamples;
+    const roadSamples = GAME_CONFIG.roadSamples;
+    // 2.2.4: road width is a per-mode setting passed into the shared track generator (no duplicated track data).
+    // Time Attack/menus keep GAME_CONFIG.roadWidth; AI Grand Prix uses GAME_CONFIG.grandPrixRoadWidth. Road mesh,
+    // edge lines, guardrails, scenery clearance and the lane/edge-collision limits all read ROAD_WIDTH, so they
+    // always match the world that is currently built.
+    function roadWidthForMode(mode) { return mode === 'grandprix' ? GAME_CONFIG.grandPrixRoadWidth : GAME_CONFIG.roadWidth; }
+    let roadWidthMode = 'timeattack', ROAD_WIDTH = roadWidthForMode(roadWidthMode), builtRoadWidth = ROAD_WIDTH;
     let groundMaterial = null, stageVisualBlend = null;
     const WORLD_UP = new THREE.Vector3(0, 1, 0);
     let trackWorld = new THREE.Group();
@@ -267,6 +274,8 @@ export async function startMainEngine() {
     }
     const asphaltTexture = makeAsphaltTexture();
     function buildTrackWorld(index = selectedTrackIndex, placement = null, blendFrom = null, seamBlend = null) {
+        ROAD_WIDTH = roadWidthForMode(roadWidthMode);
+        builtRoadWidth = ROAD_WIDTH;
         selectedTrackIndex = Math.max(0, Math.min(TRACKS.length - 1, index));
         selectedTrack = TRACKS[selectedTrackIndex];
         clearTrackWorld({ crossFade: !!blendFrom });
@@ -1030,6 +1039,7 @@ export async function startMainEngine() {
         selectedTrack = TRACKS[selectedTrackIndex];
         timeAttackTrackIndex = selectedTrackIndex;
         worldNeedsTimeAttackRebuild = false;
+        roadWidthMode = 'timeattack';
         try {
             localStorage.setItem('ur_selected_track', String(selectedTrackIndex));
         }
@@ -1339,18 +1349,19 @@ export async function startMainEngine() {
         const glassMat = new THREE.MeshPhysicalMaterial({ color: style.glass, metalness: .5, roughness: .12, transparent: true, opacity: .94, clearcoat: 1 });
         const trimMat = new THREE.MeshStandardMaterial({ color: 0x101923, metalness: .82, roughness: .3 });
         const add = (geo, mat, x, y, z, parent = root) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
-        const w = style.width, L = style.length;
+        // 2.2.4: body width uses the realistic rally proportion (same value as the collision envelope).
+        const w = bodyWidthFor(style.width), L = style.length, cabL = style.cabinL * CABIN_LENGTH_SCALE;
         // Long low nose, extended rear deck and a compact rear-set canopy give every car a hypercar stance.
         add(createHypercarHullGeometry(w, L), bodyMat, 0, 0, 0);
         add(new THREE.BoxGeometry(w * .72, .22, L * .58), bodyMat, 0, .99, -L * .39);
         add(new THREE.BoxGeometry(w * .76, .2, L * .42), bodyMat, 0, .98, L * .43);
         add(new THREE.BoxGeometry(w * .77, .28, L * .84), trimMat, 0, .49, .02);
-        add(new THREE.BoxGeometry(style.cabinW * .92, .56, style.cabinL * .92), glassMat, 0, 1.34, .12);
-        add(new THREE.BoxGeometry(style.cabinW * 1.02, .11, style.cabinL * .94), bodyMat, 0, style.roofH, .12);
+        add(new THREE.BoxGeometry(style.cabinW * .92, .56, cabL * .92), glassMat, 0, 1.34, .12);
+        add(new THREE.BoxGeometry(style.cabinW * 1.02, .11, cabL * .94), bodyMat, 0, style.roofH, .12);
         add(new THREE.BoxGeometry(w * .53, .12, L * .27), bodyMat, 0, .86, -L * .62);
-        add(new THREE.BoxGeometry(w * .66, .17, .42), trimMat, 0, .54, -L * .68);
+        add(new THREE.BoxGeometry(w * .60, .17, .42), trimMat, 0, .54, -L * .68);
         add(new THREE.BoxGeometry(w * .7, .18, L * .2), bodyMat, 0, .87, L * .62);
-        add(new THREE.BoxGeometry(w * .82, .13, .42), trimMat, 0, .48, L * .69);
+        add(new THREE.BoxGeometry(w * .70, .13, .42), trimMat, 0, .48, L * .69);
         // Sculpted side pods and wheel-arch shoulders create distinct silhouettes.
         for (const side of [-1, 1]) {
             add(new THREE.BoxGeometry(.28, .3, L * .88), bodyMat, side * (w * .48), .79, .02);
@@ -1361,7 +1372,7 @@ export async function startMainEngine() {
         }
         // Aero silhouette kits: these change appearance only, never the physics constants.
         if (style.kit === 'splitter') {
-            add(new THREE.BoxGeometry(w * 1.02, .12, .62), accentMat, 0, .48, -L * .52);
+            add(new THREE.BoxGeometry(w * .86, .12, .62), accentMat, 0, .48, -L * .52);
             add(new THREE.BoxGeometry(.16, .28, .65), trimMat, -w * .4, .55, -L * .47);
             add(new THREE.BoxGeometry(.16, .28, .65), trimMat, w * .4, .55, -L * .47);
         }
@@ -1394,7 +1405,7 @@ export async function startMainEngine() {
             add(new THREE.BoxGeometry(.5, .12, .5), trimMat, 0, 1.69, .32);
         }
         // GRANDPRIX 26 rally kit (visual only): flares, bumpers, lamps, scoop, spoiler, flaps, number boards.
-        const rally = buildRallyKit(THREE, { archetype: rallyArchetypeFor(style.id), width: w, length: L, glassY: 1.34, glassH: .56, glassW: style.cabinW * .92, glassL: style.cabinL * .92, cabinZ: .12, roofH: style.roofH, roofL: style.cabinL * .94, roofW: style.cabinW * 1.02, wing: style.wing, frontWheelZ: -L * .35, rearWheelZ: L * .36, wheelRadius: .48, number: Number(String(style.id).replace(/\D/g, '')) || 1, accent: style.accent, livery: true, castShadow: true }, { body: bodyMat, accent: accentMat, trim: trimMat });
+        const rally = buildRallyKit(THREE, { archetype: rallyArchetypeFor(style.id), width: w, length: L, glassY: 1.34, glassH: .56, glassW: style.cabinW * .92, glassL: cabL * .92, cabinZ: .12, roofH: style.roofH, roofL: cabL * .94, roofW: style.cabinW * 1.02, wing: style.wing, frontWheelZ: -L * WHEELBASE_FRONT, rearWheelZ: L * WHEELBASE_REAR, wheelRadius: .48, number: Number(String(style.id).replace(/\D/g, '')) || 1, accent: style.accent, livery: true, castShadow: true }, { body: bodyMat, accent: accentMat, trim: trimMat });
         root.add(rally.group);
         // Wing height and width differ by model profile (speed/power rally cars with a small stock wing use the rally wing instead).
         if (style.wing > 0 && !rally.replacesWing) {
@@ -1410,7 +1421,7 @@ export async function startMainEngine() {
         for (const x of [-rally.trackHalf, rally.trackHalf])
             for (const z of [-L * .29, L * .3]) {
                 const pivot = new THREE.Group();
-                pivot.position.set(x, .48, z < 0 ? -L * .35 : L * .36);
+                pivot.position.set(x, .48, z < 0 ? -L * WHEELBASE_FRONT : L * WHEELBASE_REAR);
                 root.add(pivot);
                 const tire = new THREE.Mesh(tireGeo, rubberMat);
                 tire.rotation.z = Math.PI / 2;
@@ -1537,7 +1548,7 @@ export async function startMainEngine() {
     function makeAICar(index) {
         const root = new THREE.Group();
         const styleIndex = index % CAR_DATA.length, style = CAR_DATA[styleIndex], variant = Math.floor(index / CAR_DATA.length);
-        const width = style.width * (.955 + ((index * 3) % 7) * .014), length = style.length * (.948 + ((index * 5) % 7) * .014);
+        const width = bodyWidthFor(style.width) * (.955 + ((index * 3) % 7) * .014), length = style.length * (.948 + ((index * 5) % 7) * .014);
         const color = aiPalette[index % aiPalette.length], accent = new THREE.Color(style.accent);
         const bodyMat = new THREE.MeshPhysicalMaterial({ color, metalness: .68 + (index % 3) * .05, roughness: .22 + (index % 4) * .025, clearcoat: 1, clearcoatRoughness: .16 });
         const accentMat = new THREE.MeshStandardMaterial({ color: accent, metalness: .76, roughness: .28, emissive: accent.clone().multiplyScalar(.06), emissiveIntensity: .55 });
@@ -1551,13 +1562,13 @@ export async function startMainEngine() {
         const noseLength = length * (.50 + ((index + 1) % 4) * .045), noseWidth = width * (.68 + ((index * 2) % 4) * .035);
         add(new THREE.BoxGeometry(noseWidth, .16, noseLength), bodyMat, 0, .985, -length * .38);
         add(new THREE.BoxGeometry(width * (.70 + (index % 3) * .035), .19, length * (.34 + (index % 4) * .035)), bodyMat, 0, .985, length * .42);
-        const cabinW = style.cabinW * (.92 + (index % 4) * .04), cabinL = style.cabinL * (.90 + ((index + 2) % 5) * .035), roofH = style.roofH + ((index % 5) - 2) * .045;
+        const cabinW = style.cabinW * (.92 + (index % 4) * .04), cabinL = style.cabinL * CABIN_LENGTH_SCALE * (.90 + ((index + 2) % 5) * .035), roofH = style.roofH + ((index % 5) - 2) * .045;
         add(new THREE.BoxGeometry(cabinW, .50 + ((index % 3) * .045), cabinL), glassMat, 0, 1.30, .10 + ((index % 4) - 1.5) * .12);
         add(new THREE.BoxGeometry(cabinW * .88, .10, cabinL * .82), bodyMat, 0, roofH, .10 + ((index % 4) - 1.5) * .12);
         // Per-rival kit variation: splitter, canards, flared arches, fins, scoops and different rear wings.
         const kit = (style.kit === 'splitter' || index % 6 === 0) ? 'splitter' : (style.kit === 'fender' || index % 6 === 1) ? 'fender' : (style.kit === 'fin' || index % 6 === 2) ? 'fin' : (style.kit === 'scoop' || index % 6 === 3) ? 'scoop' : 'canard';
         if (kit === 'splitter')
-            add(new THREE.BoxGeometry(width * 1.05, .11, .62), accentMat, 0, .49, -length * .53);
+            add(new THREE.BoxGeometry(width * .88, .11, .62), accentMat, 0, .49, -length * .53);
         if (kit === 'canard')
             for (const side of [-1, 1]) {
                 const fin = add(new THREE.BoxGeometry(.66, .08, .42), accentMat, side * width * .48, .69, -length * .39);
@@ -1576,7 +1587,7 @@ export async function startMainEngine() {
             add(new THREE.BoxGeometry(.72, .20, .72), accentMat, 0, 1.58, .18);
         const wingKind = (style.wing + index + variant) % 5;
         const cabinZ = .10 + ((index % 4) - 1.5) * .12, glassH = .50 + ((index % 3) * .045);
-        const rally = buildRallyKit(THREE, { archetype: rallyArchetypeFor(style.id), width, length, glassY: 1.30, glassH, glassW: cabinW, glassL: cabinL, cabinZ, roofH, roofL: cabinL * .82, roofW: cabinW * .88, wing: wingKind, frontWheelZ: -length * .34, rearWheelZ: length * .35, wheelRadius: .425 + (index % 5) * .022, number: index + 1, accent: style.accent, livery: false, castShadow: false }, { body: bodyMat, accent: accentMat, trim: trimMat });
+        const rally = buildRallyKit(THREE, { archetype: rallyArchetypeFor(style.id), width, length, glassY: 1.30, glassH, glassW: cabinW, glassL: cabinL, cabinZ, roofH, roofL: cabinL * .82, roofW: cabinW * .88, wing: wingKind, frontWheelZ: -length * (WHEELBASE_FRONT - .01), rearWheelZ: length * (WHEELBASE_REAR - .01), wheelRadius: .425 + (index % 5) * .022, number: index + 1, accent: style.accent, livery: false, castShadow: false }, { body: bodyMat, accent: accentMat, trim: trimMat });
         root.add(rally.group);
         if (!rally.replacesWing && wingKind === 1)
             add(new THREE.BoxGeometry(width * .66, .12, .30), accentMat, 0, 1.18, length * .54);
@@ -1586,8 +1597,8 @@ export async function startMainEngine() {
             for (const side of [-1, 1])
                 add(new THREE.BoxGeometry(.12, .42, .16), trimMat, side * wingW * .34, wingY - .24, length * .48);
         }
-        add(new THREE.BoxGeometry(width * (.80 + (index % 3) * .06), .17, .30), trimMat, 0, .55, -length * .70);
-        add(new THREE.BoxGeometry(width * (.83 + (index % 4) * .045), .18, .34), trimMat, 0, .55, length * .69);
+        add(new THREE.BoxGeometry(width * (.66 + (index % 3) * .05), .17, .30), trimMat, 0, .55, -length * .70);
+        add(new THREE.BoxGeometry(width * (.70 + (index % 4) * .04), .18, .34), trimMat, 0, .55, length * .69);
         // Livery marks are separate geometry, not just a palette swap.
         if (index % 3 !== 1) {
             const stripe = add(new THREE.BoxGeometry(.16, .035, length * (.72 + (index % 4) * .04)), accentMat, (index % 2 ? 1 : -1) * width * .19, 1.015, -.015);
@@ -1610,7 +1621,7 @@ export async function startMainEngine() {
         const aiRimGeo = new THREE.CylinderGeometry(wheelRadius * .58, wheelRadius * .58, .345, wheelSegments);
         const hubGeo = new THREE.CylinderGeometry(.105, .105, .35, 10);
         for (const x of [-rally.trackHalf, rally.trackHalf])
-            for (const z of [-length * .34, length * .35]) {
+            for (const z of [-length * (WHEELBASE_FRONT - .01), length * (WHEELBASE_REAR - .01)]) {
                 const pivot = new THREE.Group();
                 pivot.position.set(x, .47, z);
                 root.add(pivot);
@@ -1636,7 +1647,7 @@ export async function startMainEngine() {
             }
         mergeStaticChildren(THREE, root, false);
         aiFleet.add(root);
-        const envelope = { halfWidth: width * .56 + .24, halfLength: length * .88 + .42 };
+        const envelope = vehicleEnvelope(style);
         const modelSignature = [width.toFixed(3), length.toFixed(3), noseLength.toFixed(3), noseWidth.toFixed(3), cabinW.toFixed(3), cabinL.toFixed(3), roofH.toFixed(3), kit, wingKind, rally.group.userData.rallyArchetype, wheelRadius.toFixed(3), wheelSegments].join('|');
         root.userData.aiModelSignature = modelSignature;
         return { index, id: `rival-${String(index + 1).padStart(2, '0')}`, name: `RIVAL-${String(index + 1).padStart(2, '0')}`, carStyle: style.id, style, performance: performanceFor(style), variation: .975 + (index % 9) * .006, envelope, modelSignature, root, wheelPivots, bodyMat, distance: 0, previousDistance: 0, startDistance: 0, laneOffset: 0, previousLaneOffset: 0, baseLane: 0, targetLane: 0, speed: 0, nitro: .22 + (index % 5) * .09, nitroTimer: 0, drifting: false, wasDrifting: false, driftExitTimer: 0, specialTimer: 0, specialCooldown: 0, cruiseTimer: 0, launchTimer: 0, special: CAR_PROFILES[style.id]?.special || '', driftAngle: 0, overtakeCooldown: 0, finished: false, finishTime: null, bestLapTime: null, progress: 0 };
@@ -1860,7 +1871,8 @@ export async function startMainEngine() {
             renderGarageSelection();
     }
     // ---------- 2.2.2 screen navigation ----------
-    const SCREEN_IDS = { menu: 'menuScreen', timeattack: 'timeAttackScreen', grandprix: 'grandPrixScreen', garage: 'garageScreen', settings: 'settingsScreen' };
+    const SCREEN_IDS = { menu: 'menuScreen', timeattack: 'timeAttackScreen', grandprix: 'grandPrixScreen', garage: 'garageScreen', settings: 'settingsScreen', secretPassword: 'secretPasswordScreen', secretCoins: 'secretCoinScreen' };
+    let secretCoinUI = null;
     let activeScreen = 'menu';
     const screenHistory = [];
     function isRaceActive() { return gameState === 'racing' || gameState === 'countdown' || gameState === 'paused' || gameState === 'finished'; }
@@ -1870,6 +1882,11 @@ export async function startMainEngine() {
             if (el)
                 el.style.display = key === name ? 'flex' : 'none';
         }
+        // 2.2.4: leaving the main menu resets the hidden coin-click sequence; leaving the producer re-locks it.
+        if (name !== 'menu')
+            secretCoinUI?.resetMenu();
+        if (activeScreen === 'secretCoins' && name !== 'secretCoins')
+            secretCoinUI?.lock();
         activeScreen = name;
         document.body.dataset.screen = name;
         if (!['timeattack', 'grandprix', 'garage'].includes(name))
@@ -1886,6 +1903,24 @@ export async function startMainEngine() {
             return enterGrandPrix();
         if (name === 'settings')
             return enterSettings();
+        if (name === 'secretPassword') {
+            if (!isRaceActive())
+                gameState = 'menu';
+            setScreen('secretPassword');
+            secretCoinUI?.preparePasswordScreen();
+            setTimeout(() => $opt('secretPasswordInput')?.focus(), 0);
+            return;
+        }
+        if (name === 'secretCoins') {
+            if (!secretCoinUI?.unlocked)
+                return enterMenu();
+            if (!isRaceActive())
+                gameState = 'menu';
+            setScreen('secretCoins');
+            updateEconomyUI();
+            secretCoinUI.refresh();
+            return;
+        }
         return enterMenu();
     }
     function navigateTo(name, options = {}) {
@@ -2030,8 +2065,10 @@ export async function startMainEngine() {
     } skidGeo.attributes.position.needsUpdate = true; skidGeo.setDrawRange(0, Math.min(skidCount, skidMax) * 2); }
     let steerInput = 0, playerDriftSlip = 0;
     const STEER_RISE_RATE = 6.5, STEER_RETURN_RATE = 9, STEER_FULL_AUTHORITY_SPEED = 9, WALL_SCRUB_DECEL = 40;
-    // 2.2.1 handling tuning. STEERING_STRENGTH scales normal (non-drift) steering authority only (2.2.0: 1.00).
-    const STEERING_STRENGTH = 1.05;
+    // 2.2.1 STEERING_STRENGTH (1.05) is now folded into STEERING_YAW_RATE_CURVE (DriftSystem.ts).
+    // 2.2.4 drift tuning (see DriftSystem.ts speed curves for steering/drift-angle bands).
+    const DRIFT_YAW_BONUS_LOW = 1.18, DRIFT_YAW_BONUS_HIGH = 1.45, DRIFT_ANGLE_MAX_RATE = 1.35, DRIFT_ANGLE_RECOVER_RATE = 1.1;
+    function smoothstep01(x) { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); }
     // 2.2.1 camera tuning. The chase camera absorbs this share of every collision-induced heading/lateral jump
     // (2.2.0: 0 → camera followed 100% instantly), then eases back. Physics is not changed.
     const CAMERA_IMPACT_DAMPING = .20, CAMERA_IMPACT_RECOVERY = .16, CAMERA_IMPACT_MAX_YAW = .09, CAMERA_IMPACT_MAX_LATERAL = .35;
@@ -2323,7 +2360,8 @@ export async function startMainEngine() {
             gpStageIndex = 0;
             gpCompletedDistance = 0;
             gpTotalRaceDistance = 5400 + (gpRoute.length - 1) * 5400 * GP_STAGE_TRIGGER_RATIO;
-            if (selectedTrackIndex !== gpRoute[0])
+            roadWidthMode = 'grandprix';
+            if (selectedTrackIndex !== gpRoute[0] || builtRoadWidth !== roadWidthForMode('grandprix'))
                 buildTrackWorld(gpRoute[0]);
             updateTrackUI();
             bestTime = Number(localStorage.getItem(trackBestKey()) || 0);
@@ -2512,7 +2550,8 @@ export async function startMainEngine() {
         $('finishScreen').style.display = 'flex';
         $('speedFx').className = 'speed-fx';
     }
-    function goToMenu() { inputManager.clear(); gameState = 'menu'; updateAudio(); gameMode = 'timeattack'; aiFleet.visible = false; raceStartDistance = 0; distanceAlong = 0; speed = 0; updateSpeedDisplay(); laneOffset = 0; vehicleYaw = trackYawAt(0); elapsed = 0; updateTrackUI(); $('hud').style.display = 'none'; $('countdown').style.display = 'none'; $('pauseScreen').style.display = 'none'; $('finishScreen').style.display = 'none'; $('soundBtn').style.display = 'none'; $('speedFx').className = 'speed-fx'; $('lapProgressFill').style.width = '0%'; screenHistory.length = 0; activeScreen = 'race'; enterScreen('menu'); }
+    function goToMenu() { inputManager.clear(); gameState = 'menu'; updateAudio(); gameMode = 'timeattack'; aiFleet.visible = false; if (worldNeedsTimeAttackRebuild || builtRoadWidth !== roadWidthForMode('timeattack'))
+        selectTrack(timeAttackTrackIndex, { silent: true }); raceStartDistance = 0; distanceAlong = 0; speed = 0; updateSpeedDisplay(); laneOffset = 0; vehicleYaw = trackYawAt(0); elapsed = 0; updateTrackUI(); $('hud').style.display = 'none'; $('countdown').style.display = 'none'; $('pauseScreen').style.display = 'none'; $('finishScreen').style.display = 'none'; $('soundBtn').style.display = 'none'; $('speedFx').className = 'speed-fx'; $('lapProgressFill').style.width = '0%'; screenHistory.length = 0; activeScreen = 'race'; enterScreen('menu'); }
     function pauseRace() { if (gameState === 'racing') {
         inputManager.clear();
         physicsLoop.reset();
@@ -2650,6 +2689,21 @@ export async function startMainEngine() {
     uiReady = true;
     setScreen('menu');
     updateEconomyUI();
+    // 2.2.4 hidden Secret Coin Producer: edits the real economy.coins (ur_economy_v1) through saveEconomy().
+    secretCoinUI = installSecretCoinProducer(document, {
+        getCoins: () => economy.coins,
+        setCoins: value => { if (!Number.isSafeInteger(value) || value < 0)
+            return false; const before = JSON.stringify(economy); economy.coins = value; if (!saveEconomy()) {
+            economy = JSON.parse(before);
+            updateEconomyUI();
+            return false;
+        } updateEconomyUI(); return true; },
+        navigate: screen => { if (screen === 'menu')
+            navigateHome();
+        else
+            navigateTo(screen); },
+        click: () => playSfx('click'),
+    });
     inputManager.attach({
         onEscape: () => {
             if (isOverlayOpen('howScreen'))
@@ -2809,11 +2863,14 @@ export async function startMainEngine() {
         steerInput = approachValue(steerInput, steer, (steer === 0 || steerReversing ? STEER_RETURN_RATE : STEER_RISE_RATE) * dt);
         const handlingRatio = perf.handling * abilityHandling / BASE_PERFORMANCE.handling;
         // No yaw authority at standstill: the car can no longer spin in place.
-        const steeringSpeedGate = clamp(speed / STEER_FULL_AUTHORITY_SPEED, 0, 1);
-        const steeringAuthority = (.075 + speed * .0038) * handlingRatio * (drifting ? 1.50 : STEERING_STRENGTH) * steeringSpeedGate;
+        // 2.2.4: speed-based steering. The yaw-rate curve is 0 at standstill (no spin in place), peaks at
+        // very low/low speed (tight radius, sharp response) and flattens out at high speed (stable, smooth).
+        // Drift adds yaw authority mainly at speed; at low speed the bonus is small so the car cannot spin round.
+        const driftYawBonus = drifting ? lerp(DRIFT_YAW_BONUS_LOW, DRIFT_YAW_BONUS_HIGH, smoothstep01((speed - 10) / 30)) : 1;
+        const steeringAuthority = steeringYawRateForSpeed(speed) * handlingRatio * driftYawBonus;
         // Releasing A/D stops the rotation; the heading stays where the player left it.
         const targetYawRate = -steerInput * steeringAuthority;
-        const yawResponse = 1 - Math.exp(-dt / (drifting ? .20 : .12));
+        const yawResponse = 1 - Math.exp(-dt / steeringResponseForSpeed(speed, drifting));
         vehicleYawRate = lerp(vehicleYawRate, targetYawRate, yawResponse);
         vehicleYaw = wrapAngle(vehicleYaw + vehicleYawRate * dt);
         let headingOffset = wrapAngle(vehicleYaw - roadYaw);
@@ -2821,13 +2878,17 @@ export async function startMainEngine() {
         // car.rotation.y; only the lateral travel vector changed. That made the car
         // slide without the chassis visibly turning. Give the body a clear 19–25°
         // steering-dependent yaw, with a quick but smoothed entry and softer return.
-        const driftBodyTarget = driftBodyAngleTarget(steer, drifting, perf.driftHandling / BASE_PERFORMANCE.driftHandling, driftQuality);
-        const driftBodyResponse = 1 - Math.exp(-dt / (drifting ? .14 : .22));
-        driftAngle = lerp(driftAngle, driftBodyTarget, driftBodyResponse);
+        // 2.2.4: the drift body angle follows the actual travel speed (small at low speed, largest near top
+        // speed) and the ramped steer input, so it grows/shrinks continuously. Smoothing is exponential and the
+        // per-second change is capped, which keeps it frame-rate independent and prevents snap rotation.
+        const driftBodyTarget = speedDriftBodyAngleTarget(steerInput, drifting, speed, perf.driftHandling / BASE_PERFORMANCE.driftHandling, driftQuality);
+        const driftBodyResponse = 1 - Math.exp(-dt / (drifting ? .16 : .30));
+        driftAngle = approachAngle(driftAngle, lerp(driftAngle, driftBodyTarget, driftBodyResponse), drifting ? DRIFT_ANGLE_MAX_RATE : DRIFT_ANGLE_RECOVER_RATE, dt);
         let bodyYaw = playerBodyYaw(vehicleYaw, driftAngle);
         // Drift slip is smoothed too, so pressing Space no longer jerks the travel direction sideways.
-        const driftSlipTarget = drifting ? -steer * .22 * (perf.driftHandling / BASE_PERFORMANCE.driftHandling) * (.83 + driftQuality * .17) : 0;
-        playerDriftSlip = lerp(playerDriftSlip, driftSlipTarget, 1 - Math.exp(-dt / (drifting ? .16 : .24)));
+        const driftSlipTarget = drifting ? -steerInput * .22 * driftSlipScaleForSpeed(speed) * (perf.driftHandling / BASE_PERFORMANCE.driftHandling) * (.83 + driftQuality * .17) : 0;
+        // Slower slip release keeps drift inertia: travel direction rejoins the body gradually, never snaps.
+        playerDriftSlip = lerp(playerDriftSlip, driftSlipTarget, 1 - Math.exp(-dt / (drifting ? .18 : .32)));
         const driftSlip = playerDriftSlip;
         const travelError = wrapAngle(headingOffset + driftSlip);
         const forwardSpeed = speed * Math.cos(travelError);
@@ -3158,7 +3219,8 @@ export async function startMainEngine() {
             }
             const f = trackFrameAt(rival.distance), ahead = trackCurve.getTangentAt((f.t + 48 / trackLength) % 1).normalize();
             const cross = f.tangent.x * ahead.z - f.tangent.z * ahead.x;
-            const targetDrift = rival.drifting ? -clamp(cross * 1.6 * (perf.driftHandling / BASE_PERFORMANCE.driftHandling), -.36, .36) : 0;
+            const aiDriftLimit = driftAngleLimitForSpeed(rival.speed) * .92; // 2.2.4: same speed-based drift-angle curve as the player
+            const targetDrift = rival.drifting ? -clamp(cross * 1.6 * (perf.driftHandling / BASE_PERFORMANCE.driftHandling), -aiDriftLimit, aiDriftLimit) : 0;
             rival.driftAngle = lerp(rival.driftAngle, targetDrift, 1 - Math.exp(-5.5 * dt * (perf.handling / BASE_PERFORMANCE.handling) * (rival.special === 'drift-viper' && rival.driftExitTimer > 0 ? 1.10 : 1)));
         }
         for (const rival of aiCars) {
@@ -3347,8 +3409,8 @@ export async function startMainEngine() {
     car.position.y = initial.p.y + .16;
     camera.position.set(initial.p.x - initial.tangent.x * 18, initial.p.y + 8, initial.p.z - initial.tangent.z * 18);
     camera.lookAt(initial.p.x, initial.p.y + 1.5, initial.p.z);
-    const startupChecks = { version: GAME_INFO.version, i18nReady: typeof t === 'function' && t('menu.ta.title') !== 'menu.ta.title', vehiclePreviewReady: typeof VehiclePreview === 'function', mainMenuCards: document.querySelectorAll('#menuScreen [data-main-menu]').length === 4, vehicleInputController: typeof resolveVehicleInput === 'function', inputManagerReady: inputManager.pressedKeyCount === 0 && Object.values(inputManager.state).every(value => value === false), driftBodyYaw: typeof driftBodyAngleTarget === 'function' && Math.abs(driftBodyAngleTarget(1, true, 1, 1)) >= .34 && Math.abs(driftBodyAngleTarget(-1, true, 1, 1)) >= .34, ghostMode: typeof setAIVehicleMode === 'function' && typeof setAIGhostVisuals === 'function' && !!$('aiVehicleModeSelect'), rankRewards: GP_POSITION_REWARDS.length === 10 && GP_POSITION_REWARDS[0] === 180 && GP_POSITION_REWARDS[9] === 100, impactScaledGuardrail: true, actualSpeedHud: typeof updateSpeedDisplay === 'function' && typeof speedKmhText === 'function', tracks: TRACKS.length === 20, cars: CAR_DATA.length === 20, originalFreeCarsPreserved: FREE_VEHICLE_IDS.length === 10 && FREE_VEHICLE_IDS.every(id => CAR_DATA.some(c => c.id === id) && !CAR_DATA.find(c => c.id === id).price), aiOpponents: aiCars.length === AI_OPPONENT_COUNT && AI_OPPONENT_COUNT === 25, gridSize: GRID_SIZE === aiCars.length + 1 && GRID_SIZE === 26, uniqueAiIds: new Set(aiCars.map(r => r.id)).size === aiCars.length, uniqueGridSlots: gridSlotsAreUnique(), aiVariationsFinite: aiCars.every(r => Number.isFinite(r.variation) && r.variation >= .975 && r.variation <= 1.023), allThemes: TRACKS.every(t => !!TRACK_THEMES[t.theme]), carProfiles: CAR_DATA.every(c => !!CAR_PROFILES[c.id]), distinctAiModels: new Set(aiCars.map(r => r.modelSignature)).size === aiCars.length, playerPerformance: BASE_PERFORMANCE.maxSpeed === 100 && BASE_PERFORMANCE.acceleration === 33.5, driftCharge: BASE_PERFORMANCE.driftChargeRate === .173, economyMigration: economy.schema === 3 && economy.ownedVehicleIds.length >= 10 && CAR_DATA.some(c => c.id === economy.equippedVehicleId), newVehiclePricing: CAR_DATA.slice(10).length === 10 && CAR_DATA.slice(10).every(c => c.price > 0 && c.price <= 2000 && !!c.specialAbility), allVehiclesPricedUniquely: new Set(CAR_DATA.slice(10).map(c => c.price)).size === 10, economyRewardProtection: typeof purchaseVehicle === 'function' && typeof gpRunReward === 'function' && typeof timeAttackReward === 'function' && !('dailyRewardedRuns' in economy) && GP_ROUND_REWARDS.length === 10, physics: typeof cornerTractionState === 'function' && typeof resolveRacerCollision === 'function' && typeof sweptPlanarContact === 'function' && typeof resolveRoadEdgeContact === 'function' && PHYSICS_FIXED_DT === 1 / 120, grandPrixClassification: typeof recordGrandPrixClassification === 'function' && typeof getCareerClassification === 'function', trackLength: trackLength >= 5200 && trackLength <= 5600 };
-    window.ULTIMATE_RACING_DIAGNOSTICS = Object.freeze({ version: GAME_INFO.version, gameName: GAME_INFO.name, gridSize: GRID_SIZE, get grid() { return gridSnapshot(); }, get standings() { return getStandings().map((r, i) => ({ position: i + 1, id: r.id, progress: Math.round(r.progress * 10) / 10, speed: Math.round(r.speed * 10) / 10, finished: r.finished })); }, get aiDifficulty() { return difficulty; }, get contacts() { return { ...raceContactStats }; }, get gameState() { return gameState; }, get language() { return getLanguage(); }, get activeScreen() { return activeScreen; }, get preview() { return vehiclePreview ? vehiclePreview.stats() : null; }, startupChecks: Object.freeze(startupChecks), get status() { return Object.values(startupChecks).every(Boolean) ? 'PASS' : 'CHECK'; }, get currentTrack() { return selectedTrack.name; }, get trackLength() { return Math.round(trackLength); }, get carCount() { return CAR_DATA.length; }, get aiCount() { return aiCars.length; }, get physicsHz() { return 1 / PHYSICS_FIXED_DT; }, get renderer() { return renderer.info.render ? { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } : null; } });
+    const startupChecks = { version: GAME_INFO.version, i18nReady: typeof t === 'function' && t('menu.ta.title') !== 'menu.ta.title', vehiclePreviewReady: typeof VehiclePreview === 'function', mainMenuCards: document.querySelectorAll('#menuScreen [data-main-menu]').length === 4, vehicleInputController: typeof resolveVehicleInput === 'function', inputManagerReady: inputManager.pressedKeyCount === 0 && Object.values(inputManager.state).every(value => value === false), driftBodyYaw: typeof speedDriftBodyAngleTarget === 'function' && Math.abs(speedDriftBodyAngleTarget(1, true, 90, 1, 1)) >= .45 && speedDriftBodyAngleTarget(-1, true, 90, 1, 1) >= .45 && Math.abs(speedDriftBodyAngleTarget(1, true, 20, 1, 1)) < Math.abs(speedDriftBodyAngleTarget(1, true, 90, 1, 1)), ghostMode: typeof setAIVehicleMode === 'function' && typeof setAIGhostVisuals === 'function' && !!$('aiVehicleModeSelect'), rankRewards: GP_POSITION_REWARDS.length === 10 && GP_POSITION_REWARDS[0] === 180 && GP_POSITION_REWARDS[9] === 100, impactScaledGuardrail: true, actualSpeedHud: typeof updateSpeedDisplay === 'function' && typeof speedKmhText === 'function', tracks: TRACKS.length === 20, cars: CAR_DATA.length === 20, originalFreeCarsPreserved: FREE_VEHICLE_IDS.length === 10 && FREE_VEHICLE_IDS.every(id => CAR_DATA.some(c => c.id === id) && !CAR_DATA.find(c => c.id === id).price), aiOpponents: aiCars.length === AI_OPPONENT_COUNT && AI_OPPONENT_COUNT === 25, gridSize: GRID_SIZE === aiCars.length + 1 && GRID_SIZE === 26, uniqueAiIds: new Set(aiCars.map(r => r.id)).size === aiCars.length, uniqueGridSlots: gridSlotsAreUnique(), aiVariationsFinite: aiCars.every(r => Number.isFinite(r.variation) && r.variation >= .975 && r.variation <= 1.023), allThemes: TRACKS.every(t => !!TRACK_THEMES[t.theme]), carProfiles: CAR_DATA.every(c => !!CAR_PROFILES[c.id]), distinctAiModels: new Set(aiCars.map(r => r.modelSignature)).size === aiCars.length, playerPerformance: BASE_PERFORMANCE.maxSpeed === 100 && BASE_PERFORMANCE.acceleration === 33.5, driftCharge: BASE_PERFORMANCE.driftChargeRate === .173, economyMigration: economy.schema === 3 && economy.ownedVehicleIds.length >= 10 && CAR_DATA.some(c => c.id === economy.equippedVehicleId), newVehiclePricing: CAR_DATA.slice(10).length === 10 && CAR_DATA.slice(10).every(c => c.price > 0 && c.price <= 2000 && !!c.specialAbility), allVehiclesPricedUniquely: new Set(CAR_DATA.slice(10).map(c => c.price)).size === 10, economyRewardProtection: typeof purchaseVehicle === 'function' && typeof gpRunReward === 'function' && typeof timeAttackReward === 'function' && !('dailyRewardedRuns' in economy) && GP_ROUND_REWARDS.length === 10, physics: typeof cornerTractionState === 'function' && typeof resolveRacerCollision === 'function' && typeof sweptPlanarContact === 'function' && typeof resolveRoadEdgeContact === 'function' && PHYSICS_FIXED_DT === 1 / 120, grandPrixClassification: typeof recordGrandPrixClassification === 'function' && typeof getCareerClassification === 'function', trackLength: trackLength >= 5200 && trackLength <= 5600 };
+    window.ULTIMATE_RACING_DIAGNOSTICS = Object.freeze({ version: GAME_INFO.version, gameName: GAME_INFO.name, gridSize: GRID_SIZE, get grid() { return gridSnapshot(); }, get standings() { return getStandings().map((r, i) => ({ position: i + 1, id: r.id, progress: Math.round(r.progress * 10) / 10, speed: Math.round(r.speed * 10) / 10, finished: r.finished })); }, get aiDifficulty() { return difficulty; }, get contacts() { return { ...raceContactStats }; }, get gameState() { return gameState; }, get language() { return getLanguage(); }, get activeScreen() { return activeScreen; }, get preview() { return vehiclePreview ? vehiclePreview.stats() : null; }, startupChecks: Object.freeze(startupChecks), get status() { return Object.values(startupChecks).every(Boolean) ? 'PASS' : 'CHECK'; }, get currentTrack() { return selectedTrack.name; }, get trackLength() { return Math.round(trackLength); }, get carCount() { return CAR_DATA.length; }, get aiCount() { return aiCars.length; }, get physicsHz() { return 1 / PHYSICS_FIXED_DT; }, get road() { return { width: builtRoadWidth, mode: roadWidthMode, gameMode, timeAttackWidth: roadWidthForMode('timeattack'), grandPrixWidth: roadWidthForMode('grandprix'), playerLaneLimit: Math.round(roadLaneLimit(selectedCar) * 1000) / 1000, aiLaneMax: aiCars.length ? Math.round(Math.max(...aiCars.map(r => Math.abs(r.laneOffset))) * 1000) / 1000 : 0 }; }, get handling() { return { speed: Math.round(speed * 100) / 100, yawRate: Math.round(vehicleYawRate * 10000) / 10000, driftAngle: Math.round(driftAngle * 10000) / 10000, drifting, steerInput: Math.round(steerInput * 1000) / 1000, laneOffset: Math.round(laneOffset * 1000) / 1000 }; }, get coins() { return economy.coins; }, get renderer() { return renderer.info.render ? { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } : null; } });
     console.info(`${GAME_INFO.name} ${GAME_INFO.version} ready. QA:`, startupChecks, 'Tracks:', TRACKS.length, 'Selected track:', selectedTrack.name, 'Cars:', CAR_DATA.length, 'AI opponents:', aiCars.length, 'Player baseline:', BASE_PERFORMANCE, 'Track length:', Math.round(trackLength), 'm');
     window.__UR_MAIN_READY__ = true;
     window.__UR_FALLBACK_ACTIVE__ = false;

@@ -55,8 +55,55 @@
           <span class="menu-card-arrow" aria-hidden="true">↗</span>
         </button>
       </nav>
+      <button type="button" class="ghost-btn small-btn secret-entry" id="secretPasswordEntry" hidden aria-hidden="true">password</button>
     </div>
     <footer class="main-menu-foot"><div class="keyline"><span><kbd>W</kbd> <span data-i18n="keys.accelerate">Accelerate</span></span><span><kbd>A</kbd><kbd>D</kbd> <span data-i18n="keys.steer">Steer</span></span><span><kbd>SPACE</kbd> <span data-i18n="keys.drift">Drift</span></span><span><kbd>SHIFT</kbd> <span data-i18n="keys.nitro">Nitro</span></span></div><div class="bottom-note" data-i18n="menu.footNote">v2.2.3a · 20 TRACKS · 20 VEHICLES · 25 AI</div></footer>
+  </section>
+
+  <!-- ===== 2.2.4 HIDDEN: password / secret coin producer (fixed English texts, no i18n) ===== -->
+  <section class="ur-screen setup-screen secret-screen" id="secretPasswordScreen" aria-labelledby="secretPasswordTitle">
+    <header class="screen-head">
+      <button type="button" class="nav-btn" data-nav="back"><span aria-hidden="true">←</span> <span>Back</span></button>
+      <div class="screen-title"><div class="screen-kicker">RESTRICTED</div><h2 id="secretPasswordTitle">password</h2></div>
+      <div class="screen-head-right"><button type="button" class="nav-btn nav-home" data-nav="home" aria-label="Home" title="Home"><span aria-hidden="true">⌂</span></button></div>
+    </header>
+    <div class="secret-layout">
+      <form class="setup-panel secret-panel" id="secretPasswordForm" autocomplete="off" novalidate>
+        <h3 class="panel-heading">password</h3>
+        <input type="password" id="secretPasswordInput" class="secret-input" autocomplete="off" spellcheck="false" aria-label="password" maxlength="64">
+        <p class="secret-error" id="secretPasswordError" role="alert" hidden></p>
+        <button type="submit" class="primary-btn" id="secretPasswordSubmit">Enter</button>
+      </form>
+    </div>
+  </section>
+  <section class="ur-screen setup-screen secret-screen" id="secretCoinScreen" aria-labelledby="secretCoinTitle">
+    <header class="screen-head">
+      <button type="button" class="nav-btn" data-nav="home"><span aria-hidden="true">←</span> <span>Exit</span></button>
+      <div class="screen-title"><div class="screen-kicker">COIN BALANCE EDITOR</div><h2 id="secretCoinTitle">secret coin producer</h2></div>
+      <div class="screen-head-right"><div class="coin-chip" data-coin-chip><span>COINS</span><b>0</b></div></div>
+    </header>
+    <div class="secret-layout">
+      <section class="setup-panel secret-panel">
+        <h3 class="panel-heading">Current balance</h3>
+        <div class="secret-balance"><b id="secretCoinCurrent">0</b><span>COINS</span></div>
+        <h3 class="panel-heading">Quick add</h3>
+        <div class="secret-row">
+          <button type="button" class="ghost-btn small-btn" data-secret-quick="100">+100</button>
+          <button type="button" class="ghost-btn small-btn" data-secret-quick="1000">+1,000</button>
+          <button type="button" class="ghost-btn small-btn" data-secret-quick="10000">+10,000</button>
+          <button type="button" class="ghost-btn small-btn" data-secret-quick="100000">+100,000</button>
+        </div>
+        <h3 class="panel-heading">Custom amount</h3>
+        <input type="text" inputmode="numeric" id="secretCoinAmount" class="secret-input" placeholder="amount" aria-label="amount" autocomplete="off" maxlength="16">
+        <div class="secret-row">
+          <button type="button" class="primary-btn" data-secret-op="add" id="secretCoinAdd">Add</button>
+          <button type="button" class="ghost-btn" data-secret-op="subtract" id="secretCoinSubtract">Subtract</button>
+          <button type="button" class="ghost-btn" data-secret-op="set" id="secretCoinSet">Set balance</button>
+        </div>
+        <div class="secret-diff"><span>Before <b id="secretCoinBefore">-</b></span><span>After <b id="secretCoinAfter">-</b></span></div>
+        <p class="secret-status" id="secretCoinStatus" role="status"></p>
+      </section>
+    </div>
   </section>
 
   <!-- ===== TIME ATTACK SETUP ===== -->
@@ -202,7 +249,7 @@
         <div class="setting-row"><span><b data-i18n="settings.howTo">How to drive</b><small data-i18n="settings.howToDesc">All driving controls at a glance</small></span><button type="button" class="ghost-btn small-btn" id="howBtn" data-i18n="settings.open">Open</button></div>
         <h3 class="panel-heading" data-i18n="settings.section.data">Records &amp; data</h3>
         <div class="setting-row"><span><b data-i18n="settings.records">Racing records</b><small data-i18n="settings.recordsDesc">Track records, recent races and achievements</small></span><button type="button" class="ghost-btn small-btn" id="settingsRecordsBtn" data-i18n="settings.open">Open</button></div>
-        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.3a · 26-car Grand Prix</small></span></div>
+        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.4 · 26-car Grand Prix</small></span></div>
         <div class="settings-note" data-i18n="settings.note">Settings are saved automatically.</div>
         <div class="modal-actions"><button type="button" class="ghost-btn" id="exportErrorLog" data-i18n="settings.exportLog">Save error log</button><button type="button" class="ghost-btn" id="resetRecords" data-i18n="settings.resetRecords">Reset records</button></div>
       </section>

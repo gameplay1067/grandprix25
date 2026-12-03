@@ -1,6 +1,9 @@
 /** Central runtime constants shared by the simulation and renderer. */
 export const GAME_CONFIG = Object.freeze({
+  /** Road width for Time Attack (and menus). Unchanged since 2.2.x. */
   roadWidth: 25.5,
+  /** 2.2.4: AI Grand Prix only - a moderately wider road (+~12%) for the 26-car field. */
+  grandPrixRoadWidth: 28.6,
   roadSamples: 1900,
   fixedDeltaSeconds: 1 / 120,
   maxCatchUpSteps: 12,
@@ -16,7 +19,7 @@ export const GAME_CONFIG = Object.freeze({
  */
 export const GAME_INFO = Object.freeze({
   name: 'GRANDPRIX 26',
-  version: '2.2.3a',
+  version: '2.2.4',
   /** AI opponents in an AI Grand Prix. The player is added on top of this. */
   aiOpponents: 25,
 });
