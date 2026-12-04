@@ -286,6 +286,10 @@ export const ko: Catalog = {
 
   // 결과
   'finish.taKicker': '타임어택 · 코스 완주',
+  'podium.event': 'AI 그랑프리',
+  'podium.results': '최종 결과',
+  'podium.skip': '시상식 건너뛰기',
+  'podium.classified': '순위 확정',
   'finish.gpKicker': 'AI 그랑프리 · {count}개 코스 월드 투어',
   'finish.win': '우승!',
   'finish.podium': '포디움!',

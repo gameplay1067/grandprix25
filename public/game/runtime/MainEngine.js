@@ -22,6 +22,7 @@ import { speedKmhText } from '../physics/VehiclePhysics.js';
 import { GP_STAGE_TRIGGER_RATIO, grandPrixStageTriggerDistance as getGrandPrixStageTriggerDistance, grandPrixExpectedTotal as getGrandPrixExpectedTotal } from '../systems/GrandPrixSystem.js';
 import { chargeDriftNitro, updateNitroConsumption } from '../physics/NitroSystem.js';
 import { t, getLanguage, setLanguage, onLanguageChange, getDateLocale, getLanguageLabel } from '../i18n/index.js';
+import { GrandPrixPodium } from '../rendering/GrandPrixPodium.js';
 import { VehiclePreview } from '../rendering/VehiclePreview.js';
 const $ = getGameElement;
 /** Null-safe lookup for elements that only exist in some layouts. */
@@ -1028,10 +1029,11 @@ export async function startMainEngine() {
     // ---------------------------------------------------------------------------
     // 2.2.5 race flow: checkpoint gates, track notices, shared finish line, parc fermé,
     // skip / final classification. Pure rules live in systems/RaceFlow.ts.
-    const FINAL_STRUCTURE_BUILD_M = 700, PARC_FOLLOW_MARGIN_M = 1.0, PARC_CORRIDOR_MARGIN_M = 1.5, PARC_LATERAL_MARGIN_M = .35, PARC_RESULTS_FALLBACK_S = 16, PARC_FREE_BRAKE = 14, PARC_SOFT_BRAKE = 9.5, PARC_EMERGENCY_BRAKE = 30, PARC_LAT_ACCEL = 6;
+    const FINAL_STRUCTURE_BUILD_M = 700, PARC_FOLLOW_MARGIN_M = 1.0, PARC_CORRIDOR_MARGIN_M = 1.5, PARC_LATERAL_MARGIN_M = .35, PARC_FREE_BRAKE = 14, PARC_SOFT_BRAKE = 9.5, PARC_EMERGENCY_BRAKE = 30, PARC_LAT_ACCEL = 6;
     let raceGateGroup = null;
     function createRaceFlowState() { return { aheadNoticeStage: -1, changedNoticeStage: -1, noticeTimer: 0, noticeKind: '', noticeLog: [], gate: null, seamGate: null, finishBuilt: false, finishLine: NaN, seams: [], pending: [], finishCount: 0, parc: [], parcById: new Map(), parcActive: false, allParked: false, classification: null, finalized: false, finalizedBy: '', finalizedAt: NaN, finalizeCalls: 0, resultsShown: false, skipVisible: false, skipPresses: 0, ignoredSkipPresses: 0, playerYawOffset: 0, cameraBlend: 0, minClearance: Infinity, maxStep: 0, slotMismatch: 0, uiTimer: 0 }; }
     let raceFlow = createRaceFlowState();
+    let podium = null, podiumResolution = null;
     function finishLineDistance() { return raceStartDistance + trackLength; }
     function playerCourseDistance() { return gpCompletedDistance + distanceAlong - raceStartDistance; }
     function rivalCourseDistance(rival) { return gpCompletedDistance + rival.distance - raceStartDistance; }
@@ -1176,7 +1178,7 @@ export async function startMainEngine() {
         const s = isPlayer ? distanceAlong : rival.distance, lane = isPlayer ? laneOffset : rival.laneOffset, prevLane = isPlayer ? playerPreviousLaneOffset : rival.previousLaneOffset, v = isPlayer ? speed : rival.speed;
         const target = finishLineDistance() + slot.along;
         const cap = kind === 'finisher' ? Math.max(v, 35) : Math.max(30, v, Math.min(130, (target - s) / 8));
-        const agent = { id, isPlayer, rival, position, kind, slot, targetS: target, targetLane: slot.lane, s, lane, speed: v, latVel: clamp((lane - prevLane) / PHYSICS_FIXED_DT, -12, 12), yawOffset: isPlayer ? raceFlow.playerYawOffset : (rival.driftAngle || 0), cap, halfLength: env.halfLength, halfWidth: env.halfWidth, laneLimit: roadLaneLimit(isPlayer ? selectedCar : rival.style), parked: false, maxStep: 0 };
+        const agent = { id, isPlayer, rival, position, kind, slot, targetS: target, targetLane: slot.lane, s, lane, speed: v, latVel: clamp((lane - prevLane) / PHYSICS_FIXED_DT, -12, 12), yawOffset: isPlayer ? raceFlow.playerYawOffset : (rival.driftAngle || 0), cap, bypass: null, halfLength: env.halfLength, halfWidth: env.halfWidth, laneLimit: roadLaneLimit(isPlayer ? selectedCar : rival.style), parked: false, maxStep: 0 };
         if (rival) {
             rival.drifting = false;
             rival.wasDrifting = false;
@@ -1201,6 +1203,18 @@ export async function startMainEngine() {
                 continue;
             const s0 = a.s, l0 = a.lane;
             let desired = parcTargetSpeed(a.targetS - a.s, a.cap), brake = PARC_FREE_BRAKE, soft = Infinity;
+            // A lower-ranked car can reach its slot before a higher-ranked car arriving from another lane.
+            // Keep the higher-ranked car in a passing corridor until its rear clears the occupied slot.
+            if (a.bypass && a.s >= a.bypass.until)
+                a.bypass = null;
+            if (raceFlow.finalized && !a.bypass && a.s < a.targetS - 5) {
+                const blocker = agents.find(b => b.parked && b.position > a.position && b.s >= a.s && b.s - a.s < 34 && Math.abs(b.lane - a.targetLane) < .1);
+                if (blocker) {
+                    const outer = a.targetLane + Math.sign(a.targetLane) * (a.halfWidth + blocker.halfWidth + PARC_LATERAL_MARGIN_M + .6);
+                    const lane = clamp(outer, -a.laneLimit, a.laneLimit);
+                    a.bypass = { lane, until: blocker.s + a.halfLength + blocker.halfLength + PARC_CORRIDOR_MARGIN_M + 1.2 };
+                }
+            }
             // Queue rules (no overtaking that could block a slot, no overlap):
             //  - a car that overlaps another laterally right now keeps its full length behind it (hard);
             //  - inside one slot column (odd / even positions) finishing order is kept: never pass a better position;
@@ -1219,7 +1233,10 @@ export async function startMainEngine() {
                     }
                     continue;
                 }
-                const aLo = Math.min(a.lane, a.targetLane) - a.halfWidth, aHi = Math.max(a.lane, a.targetLane) + a.halfWidth;
+                if (b.parked)
+                    continue;
+                const steeringLane = a.bypass?.lane ?? a.targetLane;
+                const aLo = Math.min(a.lane, steeringLane) - a.halfWidth, aHi = Math.max(a.lane, steeringLane) + a.halfWidth;
                 const bLo = Math.min(b.lane, b.targetLane) - b.halfWidth, bHi = Math.max(b.lane, b.targetLane) + b.halfWidth;
                 if (aLo < bHi + .5 && bLo < aHi + .5)
                     soft = Math.min(soft, followSpeedLimit(b.s - a.s - (a.halfLength + b.halfLength) - PARC_FOLLOW_MARGIN_M, b.speed));
@@ -1230,7 +1247,7 @@ export async function startMainEngine() {
             a.s = Math.min(a.targetS, a.s + a.speed * dt);
             if (a.s >= a.targetS)
                 a.speed = 0;
-            const latError = a.targetLane - a.lane, latMax = Math.min(4.2, .14 * a.speed + 1.2);
+            const latError = (a.bypass?.lane ?? a.targetLane) - a.lane, latMax = Math.min(4.2, .14 * a.speed + 1.2);
             let desiredLat = clamp(latError * 1.2, -latMax, latMax);
             {
                 // Look ahead by the lateral stopping distance of both cars, so a blocked move never drifts into a neighbour.
@@ -1369,13 +1386,98 @@ export async function startMainEngine() {
         updateSkipButton();
         return true;
     }
-    function maybeShowGrandPrixResults() {
-        if (!raceFlow.finalized || raceFlow.resultsShown)
+    function maybeStartGrandPrixPodium() {
+        if (!raceFlow.finalized || !raceFlow.allParked || raceFlow.resultsShown || podium)
             return;
-        if (raceFlow.allParked || elapsed - raceFlow.finalizedAt >= PARC_RESULTS_FALLBACK_S) {
-            raceFlow.resultsShown = true;
-            finishRace();
+        const entries = raceFlow.classification.slice(0, 3).map(row => {
+            const rival = row.isPlayer ? null : raceFlow.parcById.get(row.id).rival;
+            const style = rival?.style ?? selectedCar;
+            return { id: row.id, position: row.position, name: row.isPlayer ? t('finish.you') : row.name,
+                carName: style.name, time: row.finished ? fmtTime(row.finishTime) : t('podium.classified'),
+                color: rival?.bodyMat.color.getHex() ?? style.color,
+                model: rival?.root ?? carVariantModels[selectedCarIndex].root };
+        });
+        // A rendering failure must still leave the race result, records and rewards accessible.
+        try {
+            podium = new GrandPrixPodium(THREE, entries, { event: t('podium.event'), headline: t('podium.results') }, innerWidth / innerHeight, showGrandPrixResults);
         }
+        catch (error) {
+            console.error('Grand Prix podium could not start', error);
+            showGrandPrixResults();
+            return;
+        }
+        podiumResolution = { scale: 1, frames: 0, seconds: 0 };
+        finishRace(false);
+        inputManager.clear();
+        hideTrackNotice();
+        $('hud').style.display = 'none';
+        $('soundBtn').style.display = 'none';
+        $('helpText').hidden = true;
+        $('speedFx').className = 'speed-fx';
+        setScreen('podium');
+        const ranks = $('podiumRanks');
+        ranks.replaceChildren(...entries.map(entry => {
+            const item = document.createElement('li');
+            item.textContent = `${entry.position}. ${entry.name} · ${entry.carName}`;
+            return item;
+        }));
+        $('podiumControls').hidden = false;
+        updatePodiumControls();
+        playSfx('finish');
+    }
+    function updatePodiumControls() {
+        const skip = $('podiumSkipBtn'), results = $('podiumResultsBtn');
+        if (skip.hidden === podium.skipAvailable)
+            skip.hidden = !podium.skipAvailable;
+        const aftermath = podium.phase === 'aftermath';
+        if (results.hidden === aftermath) {
+            results.hidden = !aftermath;
+            if (aftermath)
+                results.focus({ preventScroll: true });
+        }
+    }
+    function adjustPodiumResolution(frameSeconds) {
+        if (frameSeconds <= 0 || frameSeconds > .25)
+            return;
+        const profile = podiumResolution;
+        profile.frames++;
+        profile.seconds += frameSeconds;
+        if (profile.seconds < .7 || profile.frames < 6)
+            return;
+        const average = profile.seconds / profile.frames;
+        const next = average > .032 ? Math.max(.65, profile.scale * .81) : average < .016 ? Math.min(1, profile.scale + .09) : profile.scale;
+        profile.frames = 0;
+        profile.seconds = 0;
+        if (next === profile.scale)
+            return;
+        profile.scale = next;
+        applyGraphicsQuality();
+    }
+    function clearGrandPrixPodium() {
+        if (!podium)
+            return;
+        podium.dispose();
+        podium = null;
+        podiumResolution = null;
+        applyGraphicsQuality();
+        $('podiumControls').hidden = true;
+        $('podiumSkipBtn').hidden = true;
+        $('podiumResultsBtn').hidden = true;
+        $('helpText').hidden = false;
+    }
+    function showGrandPrixResults() {
+        if (raceFlow.resultsShown)
+            return;
+        raceFlow.resultsShown = true;
+        clearGrandPrixPodium();
+        setScreen('race');
+        if (gameState === 'podium') {
+            gameState = 'finished';
+            $('finishScreen').style.display = 'flex';
+        }
+        else
+            finishRace();
+        $('againBtn').focus({ preventScroll: true });
     }
     function updateSkipButton() {
         const btn = $opt('gpSkipBtn');
@@ -1406,7 +1508,7 @@ export async function startMainEngine() {
             else if (playerFinishWait >= GP_AUTO_FINALIZE_S)
                 finalizeGrandPrixClassification('timeout');
         }
-        maybeShowGrandPrixResults();
+        maybeStartGrandPrixPodium();
     }
     function updateFinishedHud(dt) {
         raceFlow.uiTimer -= dt;
@@ -1419,6 +1521,7 @@ export async function startMainEngine() {
         drawMap();
     }
     function resetRaceFlow() {
+        clearGrandPrixPodium();
         clearRaceGates();
         raceFlow = createRaceFlowState();
         for (const rival of aiCars) {
@@ -1848,6 +1951,7 @@ export async function startMainEngine() {
                 const tire = new THREE.Mesh(tireGeo, rubberMat);
                 tire.rotation.z = Math.PI / 2;
                 tire.castShadow = true;
+                tire.name = 'podiumWheel';
                 pivot.add(tire);
                 const rim = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: style.accent, metalness: .94, roughness: .2 }));
                 rim.rotation.z = Math.PI / 2;
@@ -2049,6 +2153,7 @@ export async function startMainEngine() {
                 root.add(pivot);
                 const tire = new THREE.Mesh(aiWheelGeo, aiRubberMat);
                 tire.rotation.z = Math.PI / 2;
+                tire.name = 'podiumWheel';
                 pivot.add(tire);
                 const rim = new THREE.Mesh(aiRimGeo, aiRimMat.clone());
                 rim.material.color.setHex(index % 2 ? style.accent : 0xc5d4e3);
@@ -2297,7 +2402,7 @@ export async function startMainEngine() {
     let secretCoinUI = null;
     let activeScreen = 'menu';
     const screenHistory = [];
-    function isRaceActive() { return gameState === 'racing' || gameState === 'countdown' || gameState === 'paused' || gameState === 'finished'; }
+    function isRaceActive() { return gameState === 'racing' || gameState === 'countdown' || gameState === 'paused' || gameState === 'podium' || gameState === 'finished'; }
     function setScreen(name) {
         for (const [key, id] of Object.entries(SCREEN_IDS)) {
             const el = $opt(id);
@@ -2575,7 +2680,7 @@ export async function startMainEngine() {
     function setSoundEnabled(value) { soundEnabled = !!value; localStorage.setItem('ur_sound_enabled', String(soundEnabled)); $('soundBtn').textContent = t(soundEnabled ? 'hud.soundOn' : 'hud.soundOff'); if (engineGain && engineCtx)
         engineGain.gain.setTargetAtTime(soundEnabled && gameState === 'racing' ? .025 + speed / 6000 : 0.0001, engineCtx.currentTime, .08); if (sfxBus && engineCtx)
         sfxBus.gain.setTargetAtTime(soundEnabled ? audioVolume : 0, engineCtx.currentTime, .08); }
-    function applyGraphicsQuality() { renderer.setPixelRatio(getRendererPixelRatio(graphicsQuality, devicePixelRatio || 1, window.__UR_RENDER_SCALE__ || 1)); renderer.shadowMap.enabled = false; renderer.shadowMap.type = graphicsQuality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; renderer.setSize(innerWidth, innerHeight, false); }
+    function applyGraphicsQuality() { renderer.setPixelRatio(getRendererPixelRatio(graphicsQuality, devicePixelRatio || 1, window.__UR_RENDER_SCALE__ || 1) * (podiumResolution?.scale ?? 1)); renderer.shadowMap.enabled = false; renderer.shadowMap.type = graphicsQuality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; renderer.setSize(innerWidth, innerHeight, false); }
     function showToast(message) { $('toast').textContent = message; $('toast').classList.add('show'); toastTimer = 1.8; }
     function updateBestUI() { $('bestTime').textContent = bestTime > 0 ? fmtTime(bestTime) : '--:--.---'; }
     function safeReadJSON(key, fallback) { try {
@@ -2909,10 +3014,10 @@ export async function startMainEngine() {
         const pct = Math.floor(clamp((racer.progress - stageStart) / stageDistance, 0, 1) * 100);
         return `DNF · STAGE ${stage} ${pct}%`;
     }
-    function finishRace() {
-        if (gameState === 'finished')
+    function finishRace(showResults = true) {
+        if (gameState === 'finished' || gameState === 'podium')
             return;
-        gameState = 'finished';
+        gameState = showResults ? 'finished' : 'podium';
         finishTime = gameMode === 'grandprix' && Number.isFinite(playerFinishTime) ? playerFinishTime : elapsed;
         updateAudio();
         const standings = gameMode === 'grandprix' ? getStandings() : [];
@@ -2940,8 +3045,10 @@ export async function startMainEngine() {
             taReward = timeAttackReward(timeAttackRunId);
         updateBestUI();
         renderRecords();
-        playSfx('finish');
-        triggerFlash();
+        if (showResults) {
+            playSfx('finish');
+            triggerFlash();
+        }
         $('resultTime').textContent = fmtTime(finishTime);
         $('finishKicker').textContent = gameMode === 'grandprix' ? t('finish.gpKicker', { count: gpRoute.length }) : t('finish.taKicker');
         const ordinal = t('position.ordinal', { position });
@@ -2978,7 +3085,8 @@ export async function startMainEngine() {
             playSfx('coin');
             triggerFlash();
         }
-        $('finishScreen').style.display = 'flex';
+        if (showResults)
+            $('finishScreen').style.display = 'flex';
         $('speedFx').className = 'speed-fx';
     }
     function goToMenu() { inputManager.clear(); resetRaceFlow(); gameState = 'menu'; updateAudio(); gameMode = 'timeattack'; aiFleet.visible = false; if (worldNeedsTimeAttackRebuild || builtRoadWidth !== roadWidthForMode('timeattack'))
@@ -3062,6 +3170,16 @@ export async function startMainEngine() {
     $('againBtn').addEventListener('click', () => beginRace(gameMode, true));
     $('menuFinishBtn').addEventListener('click', goToMenu);
     $('gpSkipBtn').addEventListener('click', event => { event.currentTarget.blur(); requestGrandPrixSkip(); });
+    $('podiumSkipBtn').addEventListener('click', () => {
+        if (podium?.skip()) {
+            updatePodiumControls();
+            $('podiumControls').focus({ preventScroll: true });
+        }
+    });
+    $('podiumResultsBtn').addEventListener('click', () => {
+        if (podium?.phase === 'aftermath')
+            podium.finishOnce();
+    });
     $('soundBtn').addEventListener('click', () => { setSoundEnabled(!soundEnabled); if (soundEnabled)
         playSfx('click'); });
     $('recordsBtn').addEventListener('click', () => { playSfx('click'); openRecords(); });
@@ -3775,6 +3893,16 @@ export async function startMainEngine() {
         const rawFrameMs = Math.max(0, now - last);
         const frameDt = clamp(rawFrameMs / 1000, 0, .10);
         last = now;
+        if (podium) {
+            podium.update(rawFrameMs / 1000);
+            if (podium) {
+                updatePodiumControls();
+                adjustPodiumResolution(rawFrameMs / 1000);
+                renderer.render(podium.scene, podium.camera);
+                updatePerformanceOverlay(now, rawFrameMs);
+                return;
+            }
+        }
         if (gameState === 'countdown') {
             countdownElapsed += frameDt;
             const n = 3 - Math.floor(countdownElapsed);
@@ -3845,7 +3973,7 @@ export async function startMainEngine() {
         updatePerformanceOverlay(now, rawFrameMs);
     }
     requestAnimationFrame(animate);
-    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyGraphicsQuality(); });
+    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); podium?.resize(camera.aspect); applyGraphicsQuality(); });
     // Initial placement and camera framing.
     const initial = trackFrameAt(0);
     vehicleYaw = trackYawAt(0);
@@ -3855,7 +3983,7 @@ export async function startMainEngine() {
     camera.position.set(initial.p.x - initial.tangent.x * 18, initial.p.y + 8, initial.p.z - initial.tangent.z * 18);
     camera.lookAt(initial.p.x, initial.p.y + 1.5, initial.p.z);
     const startupChecks = { version: GAME_INFO.version, i18nReady: typeof t === 'function' && t('menu.ta.title') !== 'menu.ta.title', vehiclePreviewReady: typeof VehiclePreview === 'function', mainMenuCards: document.querySelectorAll('#menuScreen [data-main-menu]').length === 4, vehicleInputController: typeof resolveVehicleInput === 'function', inputManagerReady: inputManager.pressedKeyCount === 0 && Object.values(inputManager.state).every(value => value === false), driftBodyYaw: typeof speedDriftBodyAngleTarget === 'function' && Math.abs(speedDriftBodyAngleTarget(1, true, 90, 1, 1)) >= .45 && speedDriftBodyAngleTarget(-1, true, 90, 1, 1) >= .45 && Math.abs(speedDriftBodyAngleTarget(1, true, 20, 1, 1)) < Math.abs(speedDriftBodyAngleTarget(1, true, 90, 1, 1)), ghostMode: typeof setAIVehicleMode === 'function' && typeof setAIGhostVisuals === 'function' && !!$('aiVehicleModeSelect'), rankRewards: GP_POSITION_REWARDS.length === 10 && GP_POSITION_REWARDS[0] === 180 && GP_POSITION_REWARDS[9] === 100, impactScaledGuardrail: true, actualSpeedHud: typeof updateSpeedDisplay === 'function' && typeof speedKmhText === 'function', tracks: TRACKS.length === 20, cars: CAR_DATA.length === 20, originalFreeCarsPreserved: FREE_VEHICLE_IDS.length === 10 && FREE_VEHICLE_IDS.every(id => CAR_DATA.some(c => c.id === id) && !CAR_DATA.find(c => c.id === id).price), aiOpponents: aiCars.length === AI_OPPONENT_COUNT && AI_OPPONENT_COUNT === 25, gridSize: GRID_SIZE === aiCars.length + 1 && GRID_SIZE === 26, uniqueAiIds: new Set(aiCars.map(r => r.id)).size === aiCars.length, uniqueGridSlots: gridSlotsAreUnique(), aiVariationsFinite: aiCars.every(r => Number.isFinite(r.variation) && r.variation >= .975 && r.variation <= 1.023), allThemes: TRACKS.every(t => !!TRACK_THEMES[t.theme]), carProfiles: CAR_DATA.every(c => !!CAR_PROFILES[c.id]), distinctAiModels: new Set(aiCars.map(r => r.modelSignature)).size === aiCars.length, playerPerformance: BASE_PERFORMANCE.maxSpeed === 100 && BASE_PERFORMANCE.acceleration === 33.5, driftCharge: BASE_PERFORMANCE.driftChargeRate === .173, economyMigration: economy.schema === 3 && economy.ownedVehicleIds.length >= 10 && CAR_DATA.some(c => c.id === economy.equippedVehicleId), newVehiclePricing: CAR_DATA.slice(10).length === 10 && CAR_DATA.slice(10).every(c => c.price > 0 && c.price <= 2000 && !!c.specialAbility), allVehiclesPricedUniquely: new Set(CAR_DATA.slice(10).map(c => c.price)).size === 10, economyRewardProtection: typeof purchaseVehicle === 'function' && typeof gpRunReward === 'function' && typeof timeAttackReward === 'function' && !('dailyRewardedRuns' in economy) && GP_ROUND_REWARDS.length === 10, physics: typeof cornerTractionState === 'function' && typeof resolveRacerCollision === 'function' && typeof sweptPlanarContact === 'function' && typeof resolveRoadEdgeContact === 'function' && PHYSICS_FIXED_DT === 1 / 120, grandPrixClassification: typeof recordGrandPrixClassification === 'function' && typeof getCareerClassification === 'function', trackLength: trackLength >= 5200 && trackLength <= 5600 };
-    window.ULTIMATE_RACING_DIAGNOSTICS = Object.freeze({ version: GAME_INFO.version, gameName: GAME_INFO.name, gridSize: GRID_SIZE, get grid() { return gridSnapshot(); }, get standings() { return getStandings().map((r, i) => ({ position: i + 1, id: r.id, progress: Math.round(r.progress * 10) / 10, speed: Math.round(r.speed * 10) / 10, finished: r.finished })); }, get aiDifficulty() { return difficulty; }, get contacts() { return { ...raceContactStats }; }, get gameState() { return gameState; }, get language() { return getLanguage(); }, get activeScreen() { return activeScreen; }, get preview() { return vehiclePreview ? vehiclePreview.stats() : null; }, startupChecks: Object.freeze(startupChecks), get status() { return Object.values(startupChecks).every(Boolean) ? 'PASS' : 'CHECK'; }, get currentTrack() { return selectedTrack.name; }, get trackLength() { return Math.round(trackLength); }, get carCount() { return CAR_DATA.length; }, get aiCount() { return aiCars.length; }, get physicsHz() { return 1 / PHYSICS_FIXED_DT; }, get road() { return { width: builtRoadWidth, mode: roadWidthMode, gameMode, timeAttackWidth: roadWidthForMode('timeattack'), grandPrixWidth: roadWidthForMode('grandprix'), playerLaneLimit: Math.round(roadLaneLimit(selectedCar) * 1000) / 1000, aiLaneMax: aiCars.length ? Math.round(Math.max(...aiCars.map(r => Math.abs(r.laneOffset))) * 1000) / 1000 : 0 }; }, get handling() { return { speed: Math.round(speed * 100) / 100, yawRate: Math.round(vehicleYawRate * 10000) / 10000, driftAngle: Math.round(driftAngle * 10000) / 10000, drifting, steerInput: Math.round(steerInput * 1000) / 1000, laneOffset: Math.round(laneOffset * 1000) / 1000 }; }, get coins() { return economy.coins; }, get renderer() { return renderer.info.render ? { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } : null; }, get raceFlow() { return raceFlowDiagnostics(); } });
+    window.ULTIMATE_RACING_DIAGNOSTICS = Object.freeze({ version: GAME_INFO.version, gameName: GAME_INFO.name, gridSize: GRID_SIZE, get grid() { return gridSnapshot(); }, get standings() { return getStandings().map((r, i) => ({ position: i + 1, id: r.id, progress: Math.round(r.progress * 10) / 10, speed: Math.round(r.speed * 10) / 10, finished: r.finished })); }, get aiDifficulty() { return difficulty; }, get contacts() { return { ...raceContactStats }; }, get gameState() { return gameState; }, get language() { return getLanguage(); }, get activeScreen() { return activeScreen; }, get preview() { return vehiclePreview ? vehiclePreview.stats() : null; }, startupChecks: Object.freeze(startupChecks), get status() { return Object.values(startupChecks).every(Boolean) ? 'PASS' : 'CHECK'; }, get currentTrack() { return selectedTrack.name; }, get trackLength() { return Math.round(trackLength); }, get carCount() { return CAR_DATA.length; }, get aiCount() { return aiCars.length; }, get physicsHz() { return 1 / PHYSICS_FIXED_DT; }, get road() { return { width: builtRoadWidth, mode: roadWidthMode, gameMode, timeAttackWidth: roadWidthForMode('timeattack'), grandPrixWidth: roadWidthForMode('grandprix'), playerLaneLimit: Math.round(roadLaneLimit(selectedCar) * 1000) / 1000, aiLaneMax: aiCars.length ? Math.round(Math.max(...aiCars.map(r => Math.abs(r.laneOffset))) * 1000) / 1000 : 0 }; }, get handling() { return { speed: Math.round(speed * 100) / 100, yawRate: Math.round(vehicleYawRate * 10000) / 10000, driftAngle: Math.round(driftAngle * 10000) / 10000, drifting, steerInput: Math.round(steerInput * 1000) / 1000, laneOffset: Math.round(laneOffset * 1000) / 1000 }; }, get coins() { return economy.coins; }, get renderer() { return renderer.info.render ? { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } : null; }, get raceFlow() { return raceFlowDiagnostics(); }, get podium() { return podium ? { ...podium.diagnostics(), resolutionScale: podiumResolution.scale } : null; } });
     // 2.2.5 QA-only hooks (test automation). Installed only when the page URL has ?qa=1; never in normal play.
     if (new URLSearchParams(location.search).get('qa') === '1') {
         const warpRivals = m => { for (const r of aiCars) {
