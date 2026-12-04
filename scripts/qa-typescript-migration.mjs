@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,12 +13,12 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.5', () => {
+check('version metadata is 2.2.6', () => {
   const version = JSON.parse(read('public/version.json'));
-  assert.equal(version.version, '2.2.5');
-  assert.equal(version.previousVersion, '2.2.4');
+  assert.equal(version.version, '2.2.6');
+  assert.equal(version.previousVersion, '2.2.5');
   assert.equal(version.name, 'GRANDPRIX 26');
-  assert.equal(JSON.parse(read('package.json')).version, '2.2.5');
+  assert.equal(JSON.parse(read('package.json')).version, '2.2.6');
 });
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
@@ -344,6 +345,103 @@ check('2.2.5 engine wiring: shared finish line, single finalisation, QA hooks ga
   const html = read('public/game/index.html');
   assert.match(html, /id="trackNotice"/);
   assert.match(html, /id="gpSkipBtn"[^>]*hidden/);
+});
+
+// The canvas shim lets the real Three.js scene builder run without a browser GPU.
+const { GrandPrixPodium, podiumSkipAvailable, PODIUM_DURATION, PODIUM_EXIT_DURATION, PODIUM_AFTERGLOW_DURATION } =
+  await gameModule('rendering/GrandPrixPodium.js');
+function withPodium(topThree, test) {
+  const gradient = { addColorStop() {} };
+  const context = { fillRect() {}, fillText() {}, createLinearGradient() { return gradient; }, createRadialGradient() { return gradient; } };
+  const oldDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  const geometry = new THREE.BoxGeometry();
+  const ghost = new THREE.MeshStandardMaterial({ transparent: true, opacity: .43 });
+  const opaque = new THREE.MeshStandardMaterial();
+  const model = new THREE.Group();
+  const body = new THREE.Mesh(geometry, ghost);
+  body.userData.urOriginalMaterial = opaque;
+  model.add(body);
+  let podium;
+  let resultsOpened = 0;
+  try {
+    podium = new GrandPrixPodium(THREE, topThree.map((id, index) => ({
+      id, position: index + 1, name: id === 'player' ? 'You' : id,
+      carName: `Vehicle ${index + 1}`, color: 0xabcabc, time: '12:00.000', model,
+    })), { event: 'AI Grand Prix', headline: 'Final Results' }, 16 / 9, () => resultsOpened++);
+    const borrowed = podium.scene.children.filter(object => object.isGroup && object.children.some(child => child.material === opaque));
+    assert.equal(borrowed.length, 3, 'the podium borrows all three live opaque vehicle materials');
+    assert.equal(body.material, ghost, 'the race retains its Ghost material');
+    test(podium, () => resultsOpened);
+  } finally {
+    podium?.dispose();
+    geometry.dispose(); ghost.dispose(); opaque.dispose();
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  }
+}
+check('2.2.6 podium keeps the finalized order for player and AI winners', () => {
+  for (const ids of [['player', 'rival-04', 'rival-01'], ['rival-04', 'player', 'rival-01'], ['rival-04', 'rival-01', 'player']]) {
+    withPodium(ids, podium => {
+      assert.deepEqual(podium.results.map(row => row.id), ids);
+      assert.deepEqual(podium.results.map(row => row.position), [1, 2, 3]);
+      assert.ok(Object.isFrozen(podium.results) && podium.results.every(Object.isFrozen));
+    });
+  }
+});
+check('2.2.6 podium reaches each reveal and finishes once at 60 seconds', () => {
+  withPodium(['player', 'rival-04', 'rival-01'], (podium, opened) => {
+    assert.equal(podium.skipAvailable, false);
+    assert.ok(!podium.skip());
+    podium.update(4.99);
+    assert.ok(!podium.skipAvailable);
+    podium.update(.01);
+    assert.ok(podium.skipAvailable);
+    podium.update(2);
+    assert.ok(podium.diagnostics().particles > 0);
+    const cast = podium.diagnostics().people;
+    podium.update(32);
+    const dropping = podium.diagnostics();
+    assert.ok(dropping.board > 0 && dropping.board < 1);
+    assert.deepEqual(dropping.rows, [0, 0, 0]);
+    assert.equal(dropping.people, cast);
+    podium.update(5);
+    assert.deepEqual(podium.diagnostics().rows, [1, 0, 0]);
+    podium.update(9);
+    assert.deepEqual(podium.diagnostics().rows, [1, 1, 1]);
+    assert.ok(podium.diagnostics().particles > 0);
+    assert.equal(podium.diagnostics().aftermath, false);
+    podium.update(6.999);
+    assert.equal(opened(), 0);
+    podium.update(.002);
+    assert.equal(podium.phase, 'complete');
+    podium.finishOnce();
+    assert.equal(opened(), 1);
+    assert.equal(PODIUM_DURATION, 60);
+  });
+});
+check('2.2.6 skip is idempotent, clears the cast and keeps the board and debris', () => {
+  for (const start of [5, 23, 36, 51.2, 59.9]) withPodium(['rival-04', 'rival-01', 'player'], (podium, opened) => {
+    podium.update(start);
+    const final = podium.results;
+    assert.ok(podium.skip());
+    assert.ok(!podium.skip());
+    assert.ok(!podiumSkipAvailable(podium.phase, start));
+    podium.update(1);
+    assert.equal(podium.phase, 'exit');
+    assert.ok(podium.diagnostics().people > 0);
+    podium.update(PODIUM_EXIT_DURATION);
+    const aftermath = podium.diagnostics();
+    assert.equal(aftermath.phase, 'aftermath');
+    assert.equal(aftermath.people, 0);
+    assert.equal(aftermath.board, 1);
+    assert.deepEqual(aftermath.rows, [1, 1, 1]);
+    assert.equal(aftermath.results, final);
+    assert.ok(aftermath.aftermath);
+    podium.update(PODIUM_AFTERGLOW_DURATION);
+    assert.equal(opened(), 1);
+    assert.ok(!podium.skip());
+  });
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);

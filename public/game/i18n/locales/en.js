@@ -274,6 +274,10 @@ export const en = {
     'pause.menu': 'Main menu',
     // Finish
     'finish.taKicker': 'TIME ATTACK · COURSE COMPLETE',
+    'podium.event': 'AI Grand Prix',
+    'podium.results': 'Final Results',
+    'podium.skip': 'Skip Celebration',
+    'podium.classified': 'Classified',
     'finish.gpKicker': 'AI GRAND PRIX · {count}-TRACK WORLD TOUR',
     'finish.win': 'Victory!',
     'finish.podium': 'Podium!',

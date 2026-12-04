@@ -57,7 +57,7 @@
       </nav>
       <button type="button" class="ghost-btn small-btn secret-entry" id="secretPasswordEntry" hidden aria-hidden="true">password</button>
     </div>
-    <footer class="main-menu-foot"><div class="keyline"><span><kbd>W</kbd> <span data-i18n="keys.accelerate">Accelerate</span></span><span><kbd>A</kbd><kbd>D</kbd> <span data-i18n="keys.steer">Steer</span></span><span><kbd>SPACE</kbd> <span data-i18n="keys.drift">Drift</span></span><span><kbd>SHIFT</kbd> <span data-i18n="keys.nitro">Nitro</span></span></div><div class="bottom-note" data-i18n="menu.footNote">v2.2.3a · 20 TRACKS · 20 VEHICLES · 25 AI</div></footer>
+    <footer class="main-menu-foot"><div class="keyline"><span><kbd>W</kbd> <span data-i18n="keys.accelerate">Accelerate</span></span><span><kbd>A</kbd><kbd>D</kbd> <span data-i18n="keys.steer">Steer</span></span><span><kbd>SPACE</kbd> <span data-i18n="keys.drift">Drift</span></span><span><kbd>SHIFT</kbd> <span data-i18n="keys.nitro">Nitro</span></span></div><div class="bottom-note" data-i18n="menu.footNote">v2.2.6 · 20 TRACKS · 20 VEHICLES · 25 AI</div></footer>
   </section>
 
   <!-- ===== 2.2.4 HIDDEN: password / secret coin producer (fixed English texts, no i18n) ===== -->
@@ -249,7 +249,7 @@
         <div class="setting-row"><span><b data-i18n="settings.howTo">How to drive</b><small data-i18n="settings.howToDesc">All driving controls at a glance</small></span><button type="button" class="ghost-btn small-btn" id="howBtn" data-i18n="settings.open">Open</button></div>
         <h3 class="panel-heading" data-i18n="settings.section.data">Records &amp; data</h3>
         <div class="setting-row"><span><b data-i18n="settings.records">Racing records</b><small data-i18n="settings.recordsDesc">Track records, recent races and achievements</small></span><button type="button" class="ghost-btn small-btn" id="settingsRecordsBtn" data-i18n="settings.open">Open</button></div>
-        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.5 · 26-car Grand Prix</small></span></div>
+        <div class="setting-row"><span><b data-i18n="settings.about">Game info</b><small id="settingsGameInfo" data-i18n="settings.aboutValue">GRANDPRIX 26 · version 2.2.6 · 26-car Grand Prix</small></span></div>
         <div class="settings-note" data-i18n="settings.note">Settings are saved automatically.</div>
         <div class="modal-actions"><button type="button" class="ghost-btn" id="exportErrorLog" data-i18n="settings.exportLog">Save error log</button><button type="button" class="ghost-btn" id="resetRecords" data-i18n="settings.resetRecords">Reset records</button></div>
       </section>
@@ -281,6 +281,14 @@
       <div class="lap-box"><div class="hud-label" data-i18n="hud.elapsed">Elapsed time</div><div class="lap-time" id="lapTime">00:00.000</div><div class="lap-sub">BEST&nbsp; <span id="bestTime">--:--.---</span></div></div>
     </div>
   </div>
+  <section id="podiumControls" class="podium-controls" tabindex="-1" hidden aria-labelledby="podiumTitle">
+    <header class="podium-ranking">
+      <h2 id="podiumTitle" data-i18n="podium.event">AI Grand Prix</h2>
+      <ol id="podiumRanks"></ol>
+    </header>
+    <button type="button" class="gp-skip-btn podium-button" id="podiumSkipBtn" hidden data-i18n="podium.skip">Skip Celebration</button>
+    <button type="button" class="gp-skip-btn podium-button" id="podiumResultsBtn" hidden data-i18n="podium.results">Final Results</button>
+  </section>
   <button type="button" class="sound-btn" id="soundBtn">♪ SOUND ON</button>
   <div class="help" id="helpText" data-i18n="hud.help">ESC Pause · C Camera · R Reset car · F3 Performance info</div>
   <div id="countdown"></div>

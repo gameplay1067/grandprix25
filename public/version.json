@@ -1,6 +1,6 @@
 {
   "name": "GRANDPRIX 26",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "runtime": "typescript-modular",
-  "previousVersion": "2.2.4"
+  "previousVersion": "2.2.5"
 }

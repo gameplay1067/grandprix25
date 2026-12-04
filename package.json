@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "private": true,
-  "description": "GRANDPRIX 26 2.2.5 — AI Grand Prix checkpoints, 3D finish line, parc fermé and skip",
+  "description": "GRANDPRIX 26 2.2.6 — 60-second AI Grand Prix 3D podium celebration",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",
