@@ -292,7 +292,7 @@ button{font-family:inherit}
 
 /* Grand Prix podium controls share the game canvas without covering its central sight line. */
 .podium-controls{position:absolute;inset:0;z-index:12;pointer-events:none;outline:none}
-.podium-controls[hidden],body[data-screen="podium"] .help,.podium-controls .podium-button[hidden]{display:none}
+.podium-controls[hidden],.podium-actions[hidden],.podium-ranking[hidden],.podium-error[hidden],body[data-screen="podium"] .help,.podium-controls .podium-button[hidden]{display:none}
 .podium-ranking{position:absolute;left:clamp(12px,2.5vw,30px);top:clamp(12px,2.5vh,30px);max-width:calc(100% - 188px);padding:9px 13px;color:#eff8ff;background:#101b2de8;border-left:2px solid #ffce72;box-shadow:0 5px 20px #080c1a50}
 .podium-ranking h2{margin:0 0 4px;color:#ffce72;font-size:clamp(10px,1.2vw,13px);letter-spacing:.105em}
 .podium-ranking ol{padding:0;margin:0;list-style:none;font-size:clamp(9px,1.2vw,12px);line-height:1.42}
@@ -300,6 +300,13 @@ button{font-family:inherit}
 .podium-controls .podium-button{right:clamp(12px,2.5vw,30px);top:clamp(12px,2.5vh,30px);min-height:40px;letter-spacing:.065em;text-transform:none;animation:podium-control-in .38s ease-out both}
 @keyframes podium-control-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 @media (prefers-reduced-motion:reduce){.podium-controls .podium-button{animation:none}}
-body[data-screen="podium"] #view{animation:podium-view-in .72s ease-out both}
+body[data-screen="podium"]:not([data-podium="direct"]) #view{animation:podium-view-in .72s ease-out both}
 @keyframes podium-view-in{from{opacity:.08}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){body[data-screen="podium"] #view{animation:none}}
+@media (prefers-reduced-motion:reduce){body[data-screen="podium"]:not([data-podium="direct"]) #view{animation:none}}
+
+.podium-actions{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:10px;max-width:calc(100% - 24px);width:max-content;pointer-events:auto;animation:podium-actions-in .42s ease-out both}
+.podium-actions button{min-height:42px;min-width:clamp(94px,13vw,158px);text-align:center;white-space:nowrap;text-transform:none}
+.podium-actions .ghost-btn{color:#eaf7ff;background:#101d31ec;border-color:#6b9ab0}
+.podium-error{position:absolute;top:20px;left:50%;transform:translateX(-50%);max-width:90%;padding:12px 18px;background:#182538;color:#f1f9ff;text-align:center}
+@keyframes podium-actions-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.podium-actions{animation:none}}

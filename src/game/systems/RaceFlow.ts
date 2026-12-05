@@ -140,3 +140,89 @@ export function approachSpeed(speed: number, target: number, dt: number, accel =
   const delta = target - speed;
   return delta >= 0 ? speed + Math.min(delta, accel * dt) : speed + Math.max(delta, -brake * dt);
 }
+
+export interface GrandPrixReward {
+  readonly paid: number;
+  readonly placement: number;
+  readonly top10: number;
+  readonly roundBonus: number;
+  readonly completion: number;
+  readonly streak: number;
+  readonly champion: number;
+  readonly reason: string;
+}
+
+export interface GrandPrixResultRow {
+  readonly id: string;
+  readonly position: number;
+  readonly name: string;
+  readonly isPlayer: boolean;
+  readonly finished: boolean;
+  readonly finishTime: number | null;
+  readonly stage: number | null;
+  readonly progress: number | null;
+  readonly points: number;
+}
+
+export interface GrandPrixResults {
+  readonly rows: readonly GrandPrixResultRow[];
+  readonly position: number;
+  readonly totalTime: number | null;
+  readonly splits: readonly (number | null)[];
+  readonly best: number | null;
+  readonly difficulty: string;
+  readonly reward: GrandPrixReward;
+  readonly balance: number;
+  readonly nextRound: number;
+}
+
+interface GrandPrixSnapshotInput {
+  readonly classification: readonly ClassifiedEntry[];
+  readonly splits: readonly number[];
+  readonly courseCount: number;
+  readonly seams: readonly number[];
+  readonly courseEnd: number;
+  readonly points: readonly number[];
+  readonly difficulty: string;
+  readonly reward: GrandPrixReward;
+  readonly balance: number;
+  readonly nextRound: number;
+}
+
+const validTime = (seconds: number | null | undefined): seconds is number =>
+  typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0;
+
+/** Copy finalized classification and payment data before the podium or replay can mutate the race. */
+export function snapshotGrandPrixResults(input: GrandPrixSnapshotInput): GrandPrixResults {
+  const rows = Object.freeze(input.classification.map(entry => {
+    const start = entry.trackIndex === 0 ? 0 : input.seams[entry.trackIndex - 1];
+    const end = entry.trackIndex === input.courseCount - 1 ? input.courseEnd : input.seams[entry.trackIndex];
+    const hasProgress = !entry.finished && Number.isFinite(entry.courseDistance) && Number.isFinite(start) && Number.isFinite(end) && end > start;
+    return Object.freeze({
+      id: entry.id, position: entry.position, name: entry.name, isPlayer: entry.isPlayer, finished: entry.finished,
+      finishTime: entry.finished && validTime(entry.finishTime) ? entry.finishTime : null,
+      stage: hasProgress ? entry.trackIndex + 1 : null,
+      progress: hasProgress ? Math.floor(Math.max(0, Math.min(1, (entry.courseDistance - start) / (end - start))) * 100) : null,
+      points: entry.finished ? input.points[entry.position - 1] ?? 0 : 0,
+    });
+  }));
+  const player = rows.find(row => row.isPlayer);
+  if (!player) throw new Error('Grand Prix classification has no player');
+  const splits = Object.freeze(Array.from({ length: input.courseCount }, (_, index) => {
+    const time = input.splits[index];
+    return validTime(time) ? time : null;
+  }));
+  const recorded = splits.filter(validTime);
+  return Object.freeze({
+    rows, position: player.position, totalTime: player.finishTime, splits,
+    best: recorded.length ? Math.min(...recorded) : null,
+    difficulty: input.difficulty, reward: Object.freeze({ ...input.reward }),
+    balance: input.balance, nextRound: input.nextRound,
+  });
+}
+
+export function formatGrandPrixTime(seconds: number | null): string {
+  if (!validTime(seconds)) return '—';
+  const ms = Math.round(seconds * 1000);
+  return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+}

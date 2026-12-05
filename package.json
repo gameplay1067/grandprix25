@@ -1,8 +1,8 @@
 {
   "name": "ultimate-racing-desktop",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "private": true,
-  "description": "GRANDPRIX 26 2.2.6 — 60-second AI Grand Prix 3D podium celebration",
+  "description": "GRANDPRIX 26 2.2.7 — Full 3D Grand Prix results and victory celebration",
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "npm run game:build && next dev",
