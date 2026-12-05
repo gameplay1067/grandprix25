@@ -101,4 +101,40 @@ export function approachSpeed(speed, target, dt, accel = PARC_ACCEL, brake = PAR
     const delta = target - speed;
     return delta >= 0 ? speed + Math.min(delta, accel * dt) : speed + Math.max(delta, -brake * dt);
 }
+const validTime = (seconds) => typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0;
+/** Copy finalized classification and payment data before the podium or replay can mutate the race. */
+export function snapshotGrandPrixResults(input) {
+    const rows = Object.freeze(input.classification.map(entry => {
+        const start = entry.trackIndex === 0 ? 0 : input.seams[entry.trackIndex - 1];
+        const end = entry.trackIndex === input.courseCount - 1 ? input.courseEnd : input.seams[entry.trackIndex];
+        const hasProgress = !entry.finished && Number.isFinite(entry.courseDistance) && Number.isFinite(start) && Number.isFinite(end) && end > start;
+        return Object.freeze({
+            id: entry.id, position: entry.position, name: entry.name, isPlayer: entry.isPlayer, finished: entry.finished,
+            finishTime: entry.finished && validTime(entry.finishTime) ? entry.finishTime : null,
+            stage: hasProgress ? entry.trackIndex + 1 : null,
+            progress: hasProgress ? Math.floor(Math.max(0, Math.min(1, (entry.courseDistance - start) / (end - start))) * 100) : null,
+            points: entry.finished ? input.points[entry.position - 1] ?? 0 : 0,
+        });
+    }));
+    const player = rows.find(row => row.isPlayer);
+    if (!player)
+        throw new Error('Grand Prix classification has no player');
+    const splits = Object.freeze(Array.from({ length: input.courseCount }, (_, index) => {
+        const time = input.splits[index];
+        return validTime(time) ? time : null;
+    }));
+    const recorded = splits.filter(validTime);
+    return Object.freeze({
+        rows, position: player.position, totalTime: player.finishTime, splits,
+        best: recorded.length ? Math.min(...recorded) : null,
+        difficulty: input.difficulty, reward: Object.freeze({ ...input.reward }),
+        balance: input.balance, nextRound: input.nextRound,
+    });
+}
+export function formatGrandPrixTime(seconds) {
+    if (!validTime(seconds))
+        return '—';
+    const ms = Math.round(seconds * 1000);
+    return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+}
 //# sourceMappingURL=RaceFlow.js.map

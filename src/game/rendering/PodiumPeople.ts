@@ -3,7 +3,7 @@ import { clamp, lerp, smoothStep01 } from '../utils/math.js';
 
 type ThreeApi = typeof Three;
 
-export type PodiumGesture = 'wave' | 'cheer' | 'clap' | 'point' | 'highFive' | 'bottle' | 'trophy' | 'present';
+export type PodiumGesture = 'wave' | 'cheer' | 'pump' | 'shoulder' | 'clap' | 'point' | 'highFive' | 'bottle' | 'trophy' | 'present';
 
 export interface PodiumPersonSpec {
   x: number;
@@ -33,7 +33,7 @@ export interface PodiumPerson extends PodiumPersonSpec {
 
 const DOWNSTAGE = Math.PI;
 const UP = [0, 1, 0] as const;
-type Shape = 'boot' | 'shell' | 'sleeve' | 'head' | 'cap' | 'visor' | 'tab';
+type Shape = 'boot' | 'shell' | 'sleeve' | 'crowdDetail' | 'head' | 'cap' | 'visor' | 'tab';
 type Batch = { mesh: Three.InstancedMesh; count: number };
 const SKIN = [0xd89c76, 0x8d543d, 0xc18360, 0xf2cbab, 0x623e32];
 const HAIR = [0x181823, 0x513327, 0x221f27, 0x8b623f];
@@ -71,6 +71,7 @@ export class PodiumPeople {
       shell: make(new THREE.CapsuleGeometry(.5, .46, 3, 10), 2),
       sleeve: make(new THREE.CylinderGeometry(.48, .38, 1, 7), 8),
       head: make(new THREE.SphereGeometry(.5, 10, 7), 7),
+      crowdDetail: make(new THREE.SphereGeometry(.5, 6, 4), 4),
       cap: make(new THREE.SphereGeometry(.5, 12, 6, 0, Math.PI * 2, 0, Math.PI * .53), 1),
       visor: make(new THREE.SphereGeometry(.5, 10, 6), 1),
       tab: make(new THREE.BoxGeometry(1, 1, 1), 6),
@@ -146,9 +147,21 @@ export class PodiumPeople {
         gestureZ = -.34;
         break;
       case 'cheer':
-        gestureX = side * (.33 + wave * .07);
-        gestureY = 1.82 + .13 * other;
-        gestureZ = -.08;
+        gestureX = side * (.38 + wave * .10);
+        gestureY = 1.89 + .15 * other;
+        gestureZ = -.13 + .12 * wave;
+        break;
+      case 'pump': {
+        const push = smoothStep01((wave + .35) / 1.13);
+        gestureX = side * (.31 + .11 * push);
+        gestureY = side > 0 ? lerp(1.34, 2.02, push) : lerp(1.06, 1.57, 1 - push);
+        gestureZ = side > 0 ? lerp(-.27, -.09, push) : -.15;
+        break;
+      }
+      case 'shoulder':
+        gestureX = side * .39;
+        gestureY = 1.52 + .14 * other;
+        gestureZ = -.24;
         break;
       case 'point':
       case 'wave':
@@ -175,7 +188,7 @@ export class PodiumPeople {
       case 'present':
       case 'trophy':
         gestureX = side * .14;
-        gestureY = person.gesture === 'trophy' ? 1.82 + .07 * other : 1.18;
+        gestureY = person.gesture === 'trophy' ? 1.94 + .11 * other : 1.18;
         gestureZ = -.32;
         break;
     }
@@ -186,8 +199,9 @@ export class PodiumPeople {
     const elbow = this.bend(shoulder, hand, .285, this.down);
     this.segment(shoulder, elbow, .16, person.color);
     this.segment(elbow, hand, .127, person.color);
-    this.piece('head', gloves, hand.x, hand.y, hand.z, .105, .13, .104, .35);
-    if (person.gesture === 'point' && side > 0 && intensity > .6) {
+    const distant = person.role === 'guest';
+    this.piece(distant ? 'crowdDetail' : 'head', gloves, hand.x, hand.y, hand.z, .105, .13, .104, .35);
+    if (!distant && person.gesture === 'point' && side > 0 && intensity > .6) {
       this.piece('head', gloves, hand.x + .012, hand.y + .074, hand.z - .018, .033, .106, .031);
     }
     if (side > 0) person.rightHand.copy(hand).applyMatrix4(this.rig.matrix);
@@ -196,11 +210,16 @@ export class PodiumPeople {
   private renderPerson(person: PodiumPerson, seconds: number): void {
     const driver = person.role === 'driver';
     const marshal = person.role === 'marshal';
+    const distant = person.role === 'guest';
     const size = person.height ?? (1 + ((person.seed % 7) - 3) * .019);
     const intensity = person.cue * (1 - person.walk);
     const breath = Math.sin(seconds * 2.2 + person.seed);
-    const jump = person.gesture === 'cheer' ? .12 * Math.pow(Math.max(0, Math.sin(seconds * 2.7 + person.seed)), 7) * intensity : 0;
-    const bob = .024 * Math.cos(person.stride * 2) * person.walk + jump;
+    const beat = (seconds * (.83 + (person.seed % 7) * .08) + person.seed * .237) % 1;
+    const jumpArc = smoothStep01((beat - .29) / .19) * (1 - smoothStep01((beat - .50) / .26));
+    const crouch = smoothStep01((beat - .13) / .15) * (1 - smoothStep01((beat - .29) / .08));
+    const leap = person.gesture === 'cheer' ? (.24 + (person.seed % 4) * .024) * intensity : 0;
+    const jump = jumpArc * leap;
+    const bob = .024 * Math.cos(person.stride * 2) * person.walk + jump - .22 * leap * crouch;
     this.rig.position.set(person.x, person.y + bob, person.z);
     this.rig.rotation.set(0, person.heading, 0);
     this.rig.scale.set(size, size, size);
@@ -212,7 +231,7 @@ export class PodiumPeople {
     const trousers = driver ? suit : marshal ? 0x182332 : 0x23313d;
     this.piece('shell', suit, 0, 1.25 + breath * .008, 0, .461, .394, .255, breath * .022);
     this.piece('shell', trousers, 0, .91, 0, .363, .174, .235);
-    this.piece('tab', 0x14232c, 0, 1.046, -.092, .28, .042, .092);
+    if (!distant) this.piece('tab', 0x14232c, 0, 1.046, -.092, .28, .042, .092);
     if (driver || marshal || person.role === 'crew') {
       this.piece('tab', driver ? 0xe4edf4 : 0xcddcdd, -.092, 1.37, -.127, .097, .039, .007);
       this.piece('tab', 0xcad3db, 0, 1.28, -.13, .015, .29, .006);
@@ -239,15 +258,15 @@ export class PodiumPeople {
     const yaw = clamp(Math.atan2(-gaze.x, -gaze.z), -.79, .79) * (1 - .55 * person.walk);
     const pitch = clamp(Math.atan2(gaze.y - 1.68, Math.hypot(gaze.x, gaze.z)), -.23, .49);
     const centerY = 1.67;
-    this.piece('head', skin, 0, 1.52, 0, .122, .15, .12);
+    this.piece(distant ? 'crowdDetail' : 'head', skin, 0, 1.52, 0, .122, .15, .12);
     if (driver) {
       this.piece('head', suit, 0, centerY + .045, 0, .274, .305, .289, pitch, yaw);
       this.piece('visor', 0x273e55, -.112 * Math.sin(yaw), centerY + .057 + pitch * .10, -.104 * Math.cos(yaw), .233, .103, .13, pitch, yaw);
       this.piece('visor', 0x8bb5cf, -.124 * Math.sin(yaw), centerY + .083 + pitch * .10, -.115 * Math.cos(yaw), .194, .023, .116, pitch, yaw);
     } else {
-      this.piece('head', skin, 0, centerY, 0, .214, .269, .206, pitch, yaw);
+      this.piece(distant ? 'crowdDetail' : 'head', skin, 0, centerY, 0, .214, .269, .206, pitch, yaw);
       this.piece('cap', person.role === 'crew' ? suit : HAIR[person.seed % HAIR.length], 0, centerY + .06, .013, .226, .194, .218, pitch, yaw);
-      this.piece('head', skin, -.084 * Math.sin(yaw), centerY - .011 + pitch * .10, -.094 * Math.cos(yaw), .048, .061, .058, pitch, yaw);
+      if (!distant) this.piece('head', skin, -.084 * Math.sin(yaw), centerY - .011 + pitch * .10, -.094 * Math.cos(yaw), .048, .061, .058, pitch, yaw);
     }
     person.chest.set(0, 1.27, 0).applyMatrix4(this.rig.matrix);
   }
@@ -264,6 +283,7 @@ export class PodiumPeople {
 
   dispose(): void {
     for (const { mesh } of Object.values(this.batches)) {
+      mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.dispose();
     }

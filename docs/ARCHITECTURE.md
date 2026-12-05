@@ -1,6 +1,6 @@
 # GRANDPRIX 26 — 아키텍처
 
-이 문서는 GRANDPRIX 26의 소스 구조와 주요 시스템의 동작 방식을 설명합니다. 검사 결과는 [QA Report - Perplexity.md](QA%20Report%20-%20Perplexity.md)에, 버전별 변경 내용은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
+이 문서는 GRANDPRIX 26의 소스 구조와 주요 시스템의 동작 방식을 설명합니다. 검사 결과는 [2.2.7 Codex QA](qa/2.2.7-billboard-codex.md)와 [이전 Perplexity 기록](QA%20Report%20-%20Perplexity.md)에, 버전별 변경 내용은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
 
 ## 1. 전체 구조
 
@@ -36,12 +36,13 @@ docs/migration/       2.1.0 전환 때 보관한 구형 Electron·QA 코드 (참
 | `ai/` | `AIDifficulty.ts` | Easy / Normal / Hard / Expert 파라미터 |
 | `tracks/` | `TrackData.ts`, `TrackManager.ts` | 20개 트랙, 환경, 그랑프리 경로 선택 |
 | `systems/` | `GrandPrixSystem.ts` | 그랑프리 구간과 예상 거리 |
-| | `RaceFlow.ts` | 2.2.5 레이스 흐름 규칙 (아래 4절) |
+| | `RaceFlow.ts` | 레이스 흐름 규칙과 확정된 결과 스냅샷 (아래 4절) |
 | | `SecretCoinProducer.ts` | 비밀 코인 메뉴 (2.2.4) |
 | `rendering/` | `Camera.ts`, `Renderer.ts` | 카메라 추적, 픽셀 비율 |
 | | `VehiclePreview.ts` | TA/GP/Garage가 함께 쓰는 하나의 3D 프리뷰 컨텍스트 |
 | | `RaceGates.ts` | 체크포인트 게이트, 결승 아치, 거리 표지판, 주차 구역 |
-| | `GrandPrixPodium.ts`, `PodiumPeople.ts` | 2.2.6 시상식 장면·카메라·전광판과 인스턴싱 캐릭터 |
+| | `GrandPrixPodium.ts`, `PodiumPeople.ts` | 시상식 장면·카메라·퇴장과 인스턴싱 캐릭터 |
+| | `GrandPrixBillboard.ts` | 실제 결과로 그리는 3D 전광판 표면과 순차 공개 |
 | `i18n/` | `index.ts`, `locales/en.ts`, `locales/ko.ts` | 영어/한국어 문구. 신규 사용자는 English, `ur_language`에 저장 |
 | `types/` | `*.ts`, `Global.d.ts` | 게임·차량·트랙·AI·DOM 타입 |
 | `utils/` | `math.ts` | clamp / lerp / smoothstep |
@@ -92,14 +93,15 @@ docs/migration/       2.1.0 전환 때 보관한 구형 Electron·QA 코드 (참
 - `finalizeGrandPrixClassification(reason)`은 한 번만 실행됩니다. 이후 `getStandings()`는 고정된 순위를 돌려줍니다.
 - Skip 버튼(`skipButtonVisible`): 플레이어 완주 후 10초(`GP_SKIP_DELAY_S`)가 지났고, 완주하지 못한 AI가 1대 이상 있고, 아직 순위가 확정되지 않았을 때만 보입니다.
 - Skip을 누르지 않아도 완주 30초(`GP_AUTO_FINALIZE_S`) 후에는 자동으로 확정합니다.
-- 최종 순위가 확정되고 모든 차량이 정렬 주차를 마치면 2.2.6 시상식이 시작됩니다. 기록과 보상은 시상식 진입 때 저장합니다. 정상 재생이나 시상식 건너뛰기가 끝나면 저장된 결과 화면을 엽니다.
+- 정상 재생은 순위가 확정되고 정렬 주차가 끝나면 시작합니다. 주차가 정지 상태로 교착되거나 제한 시간을 지나면 결과 시각화로 이어갑니다. AI 도착 대기 건너뛰기는 기존 순위 확정 로직을 거친 직후 3D 전광판을 엽니다.
 
-### 3D 시상식 (2.2.6)
+### 3D 시상식과 결과 (2.2.7)
 
-- `GrandPrixPodium`은 확정 순위의 상위 3명과 차량 모델을 받아 60초 동안 별도의 장면을 기존 WebGL 렌더러로 그립니다. 시상식 재생 5초부터 건너뛸 수 있습니다.
-- 정상 재생에는 입장과 하차, 우승팀 샴페인, 2위 팀 하이파이브, 3위 트로피 수여, 전광판 하강, 폭죽과 마지막 와이드 샷이 순서대로 이어집니다. 결과와 순위는 레이스에서 이어받은 값입니다.
-- 건너뛰기는 4.8초 퇴장과 최대 4.5초 잔여 장면으로 이어집니다. 새 샴페인·폭죽 발생을 막고 전광판, 시상 차량, 바닥의 축제 잔해를 남깁니다. 잔여 장면에서도 최종 결과로 이동할 수 있습니다.
-- 무대 구조물과 관중은 인스턴싱으로 묶고, 샴페인과 폭죽은 고정 크기 파티클 버퍼를 공유합니다. 정상 종료와 건너뛰기 후 시상식 전용 GPU 자원을 해제합니다. 재사용 차량 형상과 재질은 게임 장면에서 계속 소유합니다.
+- `startGrandPrixPodium`은 기존 기록·시즌 포인트·보상 처리를 한 번 호출하고, 지급 이후의 잔액과 다음 라운드를 확정 순위와 함께 복사합니다. 미완주 진행률은 실제 체크포인트 사이의 구간 거리에서 구합니다.
+- `GrandPrixPodium`은 상위 3대의 차량 형상과 별도의 3D 무대를 기존 WebGL 렌더러로 그립니다. 정상 재생은 60초, 시상식 건너뛰기는 시작 5초 뒤부터 가능합니다.
+- `GrandPrixBillboard`는 넓은 화면의 2열 표와 좁은 화면의 1열 표를 각각 필요할 때 한 번 그립니다. 화면의 깊이를 사용하며, 셰이더에서 순위·구간 기록·보상을 순차 공개합니다. 직접 결과 경로는 최초 프레임부터 모두 표시합니다.
+- 26명 결과를 읽을 시간 뒤에 인물이 퇴장합니다. 출연 인물이 없는 직접 결과 경로에서는 새 인물을 만들지 않습니다. 빈 무대에는 결과와 잔해가 유지되며 다시 플레이·홈 버튼이 나타납니다.
+- 무대와 캐릭터는 인스턴싱으로 묶고 파티클은 고정 버퍼에서 재사용합니다. 퇴장 직후 캐릭터 GPU 자원을 해제하고, 최종 화면이 정지하면 반복 렌더링을 멈춥니다. 두 버튼은 다음 장면으로 이동할 때 나머지 전광판·무대 자원을 해제합니다.
 
 ### 테스트 훅
 

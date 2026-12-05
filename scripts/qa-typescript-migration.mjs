@@ -13,12 +13,12 @@ function check(name, fn) {
   catch (error) { report.push({ name, status: 'FAIL', message: error instanceof Error ? error.message : String(error) }); }
 }
 
-check('version metadata is 2.2.6', () => {
+check('version metadata is 2.2.7', () => {
   const version = JSON.parse(read('public/version.json'));
-  assert.equal(version.version, '2.2.6');
-  assert.equal(version.previousVersion, '2.2.5');
+  assert.equal(version.version, '2.2.7');
+  assert.equal(version.previousVersion, '2.2.6');
   assert.equal(version.name, 'GRANDPRIX 26');
-  assert.equal(JSON.parse(read('package.json')).version, '2.2.6');
+  assert.equal(JSON.parse(read('package.json')).version, '2.2.7');
 });
 check('20 tracks are preserved', () => {
   const source = read('src/game/tracks/TrackData.ts').split('export const TRACK_THEMES')[0];
@@ -347,14 +347,34 @@ check('2.2.5 engine wiring: shared finish line, single finalisation, QA hooks ga
   assert.match(html, /id="gpSkipBtn"[^>]*hidden/);
 });
 
-// The canvas shim lets the real Three.js scene builder run without a browser GPU.
-const { GrandPrixPodium, podiumSkipAvailable, PODIUM_DURATION, PODIUM_EXIT_DURATION, PODIUM_AFTERGLOW_DURATION } =
+// The real scene builder uses this canvas shim in Node. Browser QA verifies the rendered pixels.
+const { GrandPrixPodium, PODIUM_DURATION, PODIUM_EXIT_DURATION, PODIUM_RESULTS_HOLD, PODIUM_AFTERGLOW_DURATION } =
   await gameModule('rendering/GrandPrixPodium.js');
-function withPodium(topThree, test) {
+const points = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+function resultInput(playerPosition = 1, courseCount = 2) {
+  const courseEnd = courseCount * 5000;
+  const classification = Array.from({ length: 26 }, (_, index) => {
+    const position = index + 1;
+    const isPlayer = position === playerPosition;
+    const id = isPlayer ? 'player' : 'rival-' + String(position - (position > playerPosition ? 1 : 0)).padStart(2, '0');
+    const finished = position <= 3 || isPlayer;
+    return { id, name: isPlayer ? 'Player' : id.toUpperCase(), isPlayer, position, finished,
+      finishTime: finished ? 250 + index : null, courseDistance: finished ? courseEnd : courseEnd - index * 160,
+      trackIndex: courseCount - 1 };
+  });
+  const splits = Array.from({ length: courseCount }, (_, index) => 115 - index * 3);
+  return { classification, splits, courseCount, seams: Array.from({ length: courseCount - 1 }, (_, index) => (index + 1) * 5000),
+    courseEnd, points, difficulty: 'Easy', reward: { paid: 363, placement: 180, top10: 25, roundBonus: 113, completion: 45,
+      streak: 0, champion: 0, reason: 'Winner' }, balance: 563, nextRound: 2 };
+}
+const translate = (key, values) => [key, ...Object.values(values ?? {})].join(' ');
+function withPodium(results, test, direct = false) {
+  const text = [];
   const gradient = { addColorStop() {} };
-  const context = { fillRect() {}, fillText() {}, createLinearGradient() { return gradient; }, createRadialGradient() { return gradient; } };
+  const context = { fillRect() {}, fillText(value) { text.push(value); }, createRadialGradient() { return gradient; } };
   const oldDocument = globalThis.document;
   globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  let podium;
   const geometry = new THREE.BoxGeometry();
   const ghost = new THREE.MeshStandardMaterial({ transparent: true, opacity: .43 });
   const opaque = new THREE.MeshStandardMaterial();
@@ -362,17 +382,13 @@ function withPodium(topThree, test) {
   const body = new THREE.Mesh(geometry, ghost);
   body.userData.urOriginalMaterial = opaque;
   model.add(body);
-  let podium;
-  let resultsOpened = 0;
   try {
-    podium = new GrandPrixPodium(THREE, topThree.map((id, index) => ({
-      id, position: index + 1, name: id === 'player' ? 'You' : id,
-      carName: `Vehicle ${index + 1}`, color: 0xabcabc, time: '12:00.000', model,
-    })), { event: 'AI Grand Prix', headline: 'Final Results' }, 16 / 9, () => resultsOpened++);
+    podium = new GrandPrixPodium(THREE, [1, 2, 3].map(position => ({ position, color: 0xabcabc, model })), results,
+      translate, 16 / 9, direct);
     const borrowed = podium.scene.children.filter(object => object.isGroup && object.children.some(child => child.material === opaque));
     assert.equal(borrowed.length, 3, 'the podium borrows all three live opaque vehicle materials');
     assert.equal(body.material, ghost, 'the race retains its Ghost material');
-    test(podium, () => resultsOpened);
+    test(podium, text);
   } finally {
     podium?.dispose();
     geometry.dispose(); ghost.dispose(); opaque.dispose();
@@ -380,68 +396,118 @@ function withPodium(topThree, test) {
     else globalThis.document = oldDocument;
   }
 }
-check('2.2.6 podium keeps the finalized order for player and AI winners', () => {
-  for (const ids of [['player', 'rival-04', 'rival-01'], ['rival-04', 'player', 'rival-01'], ['rival-04', 'rival-01', 'player']]) {
-    withPodium(ids, podium => {
-      assert.deepEqual(podium.results.map(row => row.id), ids);
-      assert.deepEqual(podium.results.map(row => row.position), [1, 2, 3]);
-      assert.ok(Object.isFrozen(podium.results) && podium.results.every(Object.isFrozen));
-    });
-  }
+check('2.2.7 captures every classification row, real stage intervals, splits and the single posted reward', () => {
+  const input = resultInput(21, 20);
+  input.seams[18] = 98000;
+  const dnf = input.classification[3];
+  dnf.courseDistance = 98800;
+  input.classification[25].courseDistance = NaN;
+  input.splits[12] = undefined;
+  const result = flow.snapshotGrandPrixResults(input);
+  assert.deepEqual(result.rows.map(row => row.position), Array.from({ length: 26 }, (_, i) => i + 1));
+  assert.equal(new Set(result.rows.map(row => row.id)).size, 26);
+  assert.equal(result.position, 21);
+  assert.equal(result.totalTime, 270);
+  assert.deepEqual(result.rows.slice(0, 4).map(row => row.points), [25, 18, 15, 0]);
+  assert.deepEqual([result.rows[3].stage, result.rows[3].progress], [20, 40]);
+  assert.deepEqual([result.rows[25].stage, result.rows[25].progress], [null, null]);
+  assert.equal(result.splits[12], null);
+  assert.equal(result.best, 58);
+  input.reward.paid = 0; input.classification[0].name = 'Changed';
+  assert.equal(result.reward.paid, 363);
+  assert.equal(result.balance, 563);
+  assert.equal(result.rows[0].name, 'RIVAL-01');
+  assert.ok(Object.isFrozen(result) && Object.isFrozen(result.reward) && result.rows.every(Object.isFrozen));
+  assert.equal(flow.formatGrandPrixTime(59.9997), '01:00.000');
+  assert.equal(flow.formatGrandPrixTime(null), '—');
 });
-check('2.2.6 podium reaches each reveal and finishes once at 60 seconds', () => {
-  withPodium(['player', 'rival-04', 'rival-01'], (podium, opened) => {
-    assert.equal(podium.skipAvailable, false);
-    assert.ok(!podium.skip());
+check('2.2.7 billboard canvas contains the 26 named results, 20 courses and the reward data', () => {
+  const snapshot = flow.snapshotGrandPrixResults(resultInput(21, 20));
+  withPodium(snapshot, (podium, text) => {
+    for (const row of snapshot.rows) {
+      assert.ok(text.includes(String(row.position).padStart(2, '0')));
+      assert.ok(text.includes(row.isPlayer ? 'finish.you' : row.name));
+    }
+    assert.ok(text.includes('finish.splitTrack 20'));
+    assert.ok(text.includes('reward.balanceNext 563 2'));
+    assert.ok(text.includes('reward.gpPaid 363 Winner'));
+    assert.ok(text.includes('04:30.000'));
+    assert.equal(podium.results, snapshot);
+  });
+});
+check('2.2.7 normal ceremony reveals all rows before 60-second exit and keeps the final board', () => {
+  withPodium(flow.snapshotGrandPrixResults(resultInput()), podium => {
     podium.update(4.99);
     assert.ok(!podium.skipAvailable);
-    podium.update(.01);
+    podium.update(.02);
     assert.ok(podium.skipAvailable);
     podium.update(2);
     assert.ok(podium.diagnostics().particles > 0);
     const cast = podium.diagnostics().people;
-    podium.update(32);
+    const activeRig = podium.scene.children.filter(item => item.isInstancedMesh && item.instanceMatrix.usage === THREE.DynamicDrawUsage);
+    let disposedRigParts = 0;
+    for (const item of activeRig) item.geometry.addEventListener('dispose', () => disposedRigParts++);
+    assert.ok(activeRig.length > 0);
+    podium.update(31);
     const dropping = podium.diagnostics();
     assert.ok(dropping.board > 0 && dropping.board < 1);
-    assert.deepEqual(dropping.rows, [0, 0, 0]);
+    assert.equal(dropping.rowsRevealed, 0);
     assert.equal(dropping.people, cast);
+    podium.update(6);
+    assert.ok(podium.diagnostics().rowsRevealed > 0 && podium.diagnostics().rowsRevealed < 26);
     podium.update(5);
-    assert.deepEqual(podium.diagnostics().rows, [1, 0, 0]);
-    podium.update(9);
-    assert.deepEqual(podium.diagnostics().rows, [1, 1, 1]);
-    assert.ok(podium.diagnostics().particles > 0);
-    assert.equal(podium.diagnostics().aftermath, false);
-    podium.update(6.999);
-    assert.equal(opened(), 0);
-    podium.update(.002);
-    assert.equal(podium.phase, 'complete');
-    podium.finishOnce();
-    assert.equal(opened(), 1);
-    assert.equal(PODIUM_DURATION, 60);
+    assert.deepEqual([podium.diagnostics().rowsRevealed, podium.diagnostics().splits, podium.diagnostics().reward], [26, 1, 1]);
+    podium.update(PODIUM_DURATION - podium.diagnostics().time - .01);
+    assert.equal(podium.phase, 'show');
+    podium.update(.02);
+    assert.equal(podium.phase, 'exit');
+    assert.ok(podium.diagnostics().people > 0);
+    podium.update(PODIUM_EXIT_DURATION);
+    assert.equal(podium.phase, 'aftermath');
+    assert.equal(podium.diagnostics().people, 0);
+    assert.equal(disposedRigParts, activeRig.length);
+    assert.ok(activeRig.every(item => item.parent === null));
+    podium.update(100);
+    assert.equal(podium.update(1), false, 'settled results stop animating and rendering');
+    assert.ok(podium.diagnostics().boardVisible);
+    assert.equal(podium.diagnostics().rowsRevealed, 26);
   });
 });
-check('2.2.6 skip is idempotent, clears the cast and keeps the board and debris', () => {
-  for (const start of [5, 23, 36, 51.2, 59.9]) withPodium(['rival-04', 'rival-01', 'player'], (podium, opened) => {
+check('2.2.7 ceremony skip reveals and holds results before a single exit', () => {
+  for (const start of [5, 23, 36, 51.2, 59.9]) withPodium(flow.snapshotGrandPrixResults(resultInput(3)), podium => {
     podium.update(start);
     const final = podium.results;
     assert.ok(podium.skip());
     assert.ok(!podium.skip());
-    assert.ok(!podiumSkipAvailable(podium.phase, start));
-    podium.update(1);
-    assert.equal(podium.phase, 'exit');
+    assert.equal(podium.phase, 'results');
+    podium.update(1.2);
+    assert.equal(podium.diagnostics().rowsRevealed, 26);
     assert.ok(podium.diagnostics().people > 0);
+    assert.equal(podium.phase, 'results');
+    podium.update(PODIUM_RESULTS_HOLD);
+    assert.equal(podium.phase, 'exit');
     podium.update(PODIUM_EXIT_DURATION);
-    const aftermath = podium.diagnostics();
-    assert.equal(aftermath.phase, 'aftermath');
-    assert.equal(aftermath.people, 0);
-    assert.equal(aftermath.board, 1);
-    assert.deepEqual(aftermath.rows, [1, 1, 1]);
-    assert.equal(aftermath.results, final);
-    assert.ok(aftermath.aftermath);
+    assert.equal(podium.phase, 'aftermath');
+    assert.equal(podium.diagnostics().people, 0);
+    assert.equal(podium.diagnostics().results, final);
+    assert.ok(podium.diagnostics().aftermath);
     podium.update(PODIUM_AFTERGLOW_DURATION);
-    assert.equal(opened(), 1);
     assert.ok(!podium.skip());
   });
+});
+check('2.2.7 AI wait skip starts with 26 visible results and no invented cast', () => {
+  withPodium(flow.snapshotGrandPrixResults(resultInput()), podium => {
+    assert.equal(podium.phase, 'results');
+    assert.ok(podium.diagnostics().boardVisible);
+    assert.equal(podium.diagnostics().rowsRevealed, 26);
+    assert.equal(podium.diagnostics().people, 0);
+    assert.equal(podium.diagnostics().particles, 0);
+    assert.ok(!podium.skip());
+    podium.update(PODIUM_RESULTS_HOLD);
+    assert.equal(podium.phase, 'aftermath');
+    assert.equal(podium.diagnostics().board, 1);
+    assert.ok(podium.diagnostics().aftermath);
+  }, true);
 });
 
 for (const item of report) console.log(`${item.status.padEnd(4)} ${item.name}${item.message ? ` — ${item.message}` : ''}`);

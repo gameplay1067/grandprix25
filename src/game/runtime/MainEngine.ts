@@ -17,7 +17,7 @@ import { CAR_DATA, BASE_PERFORMANCE, CAR_PROFILES, playerSpecial, performanceFor
 import { getAIDifficultyConfig } from '../ai/AIDifficulty.js';
 import { wrapAngle, playerBodyYaw, cornerTractionState, steeringYawRateForSpeed, steeringResponseForSpeed, speedDriftBodyAngleTarget, driftSlipScaleForSpeed, driftAngleLimitForSpeed, approachAngle } from '../physics/DriftSystem.js';
 import { installSecretCoinProducer } from '../systems/SecretCoinProducer.js';
-import { GP_SKIP_DELAY_S, GP_AUTO_FINALIZE_S, TRACK_NOTICE_AHEAD_S, TRACK_NOTICE_CHANGED_S, PARC_BRAKE_MAX, PARC_ACCEL, PARC_POS_TOL_M, PARC_LANE_TOL_M, trackNoticePhase, skipButtonVisible, classifyGrandPrix, parcSlot, parcLayout, parcTargetSpeed, followSpeedLimit, approachSpeed } from '../systems/RaceFlow.js';
+import { GP_SKIP_DELAY_S, GP_AUTO_FINALIZE_S, TRACK_NOTICE_AHEAD_S, TRACK_NOTICE_CHANGED_S, PARC_BRAKE_MAX, PARC_ACCEL, PARC_POS_TOL_M, PARC_LANE_TOL_M, trackNoticePhase, skipButtonVisible, classifyGrandPrix, snapshotGrandPrixResults, parcSlot, parcLayout, parcTargetSpeed, followSpeedLimit, approachSpeed } from '../systems/RaceFlow.js';
 import { buildCheckpointGate, buildFinishArch, buildDistanceBoard, buildParcFerme } from '../rendering/RaceGates.js';
 import { resolveRoadEdgeContact, sweptLongitudinalContact, sweptPlanarContact, racerCollisionMass, resolveRacerCollision } from '../physics/CollisionSystem.js';
 import { speedKmhText } from '../physics/VehiclePhysics.js';
@@ -591,9 +591,9 @@ function maybeAdvanceGrandPrix(){
 // ---------------------------------------------------------------------------
 // 2.2.5 race flow: checkpoint gates, track notices, shared finish line, parc fermé,
 // skip / final classification. Pure rules live in systems/RaceFlow.ts.
-const FINAL_STRUCTURE_BUILD_M=700,PARC_FOLLOW_MARGIN_M=1.0,PARC_CORRIDOR_MARGIN_M=1.5,PARC_LATERAL_MARGIN_M=.35,PARC_FREE_BRAKE=14,PARC_SOFT_BRAKE=9.5,PARC_EMERGENCY_BRAKE=30,PARC_LAT_ACCEL=6;
+const FINAL_STRUCTURE_BUILD_M=700,PARC_FOLLOW_MARGIN_M=1.0,PARC_CORRIDOR_MARGIN_M=1.5,PARC_LATERAL_MARGIN_M=.35,PARC_STALL_LIMIT_S=3,PARC_PRESENTATION_LIMIT_S=120,PARC_FREE_BRAKE=14,PARC_SOFT_BRAKE=9.5,PARC_EMERGENCY_BRAKE=30,PARC_LAT_ACCEL=6;
 let raceGateGroup=null;
-function createRaceFlowState(){return {aheadNoticeStage:-1,changedNoticeStage:-1,noticeTimer:0,noticeKind:'',noticeLog:[],gate:null,seamGate:null,finishBuilt:false,finishLine:NaN,seams:[],pending:[],finishCount:0,parc:[],parcById:new Map(),parcActive:false,allParked:false,classification:null,finalized:false,finalizedBy:'',finalizedAt:NaN,finalizeCalls:0,resultsShown:false,skipVisible:false,skipPresses:0,ignoredSkipPresses:0,playerYawOffset:0,cameraBlend:0,minClearance:Infinity,maxStep:0,slotMismatch:0,uiTimer:0};}
+function createRaceFlowState(){return {aheadNoticeStage:-1,changedNoticeStage:-1,noticeTimer:0,noticeKind:'',noticeLog:[],gate:null,seamGate:null,finishBuilt:false,finishLine:NaN,seams:[],pending:[],finishCount:0,parc:[],parcById:new Map(),parcActive:false,allParked:false,classification:null,finalized:false,finalizedBy:'',finalizedAt:NaN,finalizeCalls:0,resultsShown:false,parcStall:0,skipVisible:false,skipPresses:0,ignoredSkipPresses:0,playerYawOffset:0,cameraBlend:0,minClearance:Infinity,maxStep:0,slotMismatch:0,uiTimer:0};}
 let raceFlow=createRaceFlowState();
 let podium=null,podiumResolution=null;
 function finishLineDistance(){return raceStartDistance+trackLength;}
@@ -792,50 +792,65 @@ function finalizeGrandPrixClassification(reason){
   updateSkipButton();
   return true;
 }
-function maybeStartGrandPrixPodium(){
-  if(!raceFlow.finalized||!raceFlow.allParked||raceFlow.resultsShown||podium)return;
-  const entries=raceFlow.classification.slice(0,3).map(row=>{
-    const rival=row.isPlayer?null:raceFlow.parcById.get(row.id).rival;
+function startGrandPrixPodium(direct=false){
+  if(!raceFlow.finalized||raceFlow.resultsShown)return;
+  const classification=raceFlow.classification;
+  const player=classification.find(row=>row.isPlayer);
+  finishTime=player.finishTime;
+  // One race transaction supplies the board, records, career points and post-payment balance.
+  raceFlow.resultsShown=true;
+  saveRaceResult(player.position,false);
+  recordGrandPrixClassification(classification,gpRunId);
+  const reward=gpRunReward(player.position,gpRunId,playerFinished);
+  const results=snapshotGrandPrixResults({classification,splits:completedLapTimes,courseCount:gpRoute.length,
+    seams:raceFlow.seams,courseEnd:gpCompletedDistance+trackLength,points:GP_POSITION_POINTS,
+    difficulty:difficultyLabel(difficulty),reward,balance:economy.coins,nextRound:economy.gpRound});
+  const entries=classification.slice(0,3).map(row=>{
+    const rival=row.isPlayer?null:raceFlow.parcById.get(row.id)?.rival;
     const style=rival?.style??selectedCar;
-    return {id:row.id,position:row.position,name:row.isPlayer?t('finish.you'):row.name,
-      carName:style.name,time:row.finished?fmtTime(row.finishTime):t('podium.classified'),
+    return {position:row.position,name:row.isPlayer?t('finish.you'):row.name,carName:style.name,
       color:rival?.bodyMat.color.getHex()??style.color,
       model:rival?.root??carVariantModels[selectedCarIndex].root};
   });
-  // A rendering failure must still leave the race result, records and rewards accessible.
-  try{
-    podium=new GrandPrixPodium(THREE,entries,{event:t('podium.event'),headline:t('podium.results')},innerWidth/innerHeight,showGrandPrixResults);
-  }catch(error){
-    console.error('Grand Prix podium could not start',error);
-    showGrandPrixResults();
-    return;
-  }
-  podiumResolution={scale:1,frames:0,seconds:0};
-  finishRace(false);inputManager.clear();hideTrackNotice();
+
+  gameState='podium';inputManager.clear();hideTrackNotice();updateAudio();updateBestUI();renderRecords();
   $('hud').style.display='none';$('soundBtn').style.display='none';$('helpText').hidden=true;
   $('speedFx').className='speed-fx';setScreen('podium');
-  const ranks=$('podiumRanks');
-  ranks.replaceChildren(...entries.map(entry=>{
+  document.body.dataset.podium=direct?'direct':'ceremony';
+  $('podiumRanks').replaceChildren(...entries.map(entry=>{
     const item=document.createElement('li');
     item.textContent=`${entry.position}. ${entry.name} · ${entry.carName}`;
     return item;
   }));
   $('podiumControls').hidden=false;
+  try{
+    podium=new GrandPrixPodium(THREE,entries,results,t,innerWidth/innerHeight,direct);
+    podiumResolution={scale:1,frames:0,seconds:0};
+  }catch(error){
+    console.error('Grand Prix results display could not start',error);
+    $('podiumError').hidden=false;
+  }
   updatePodiumControls();
   playSfx('finish');
 }
 function updatePodiumControls(){
-  const skip=$('podiumSkipBtn'),results=$('podiumResultsBtn');
-  if(skip.hidden===podium.skipAvailable)skip.hidden=!podium.skipAvailable;
-  const aftermath=podium.phase==='aftermath';
-  if(results.hidden===aftermath){results.hidden=!aftermath;if(aftermath)results.focus({preventScroll:true});}
+  const skip=$('podiumSkipBtn'),actions=$('podiumActions'),replay=$('podiumReplay'),home=$('podiumHome');
+  const show=!!podium?.skipAvailable;
+  if(skip.hidden===show)skip.hidden=!show;
+  const hasNextAction=podium?.phase==='aftermath'||(gameState==='podium'&&!podium);
+  if(actions.hidden===hasNextAction){
+    actions.hidden=!hasNextAction;
+    replay.disabled=home.disabled=!hasNextAction;
+    if(hasNextAction)replay.focus({preventScroll:true});
+  }
+  $('podiumIntro').hidden=!podium||podium.boardVisible;
 }
 function adjustPodiumResolution(frameSeconds){
-  if(frameSeconds<=0||frameSeconds>.25)return;
+  if(frameSeconds<=0||frameSeconds>.5)return;
   const profile=podiumResolution;
   profile.frames++;
   profile.seconds+=frameSeconds;
-  if(profile.seconds<.7||profile.frames<6)return;
+  if(profile.seconds<.58||profile.frames<4)return;
   const average=profile.seconds/profile.frames;
   const next=average>.032 ? Math.max(.65,profile.scale*.81) : average<.016 ? Math.min(1,profile.scale+.09) : profile.scale;
   profile.frames=0;profile.seconds=0;
@@ -844,21 +859,10 @@ function adjustPodiumResolution(frameSeconds){
   applyGraphicsQuality();
 }
 function clearGrandPrixPodium(){
-  if(!podium)return;
-  podium.dispose();podium=null;podiumResolution=null;applyGraphicsQuality();
-  $('podiumControls').hidden=true;$('podiumSkipBtn').hidden=true;$('podiumResultsBtn').hidden=true;
-  $('helpText').hidden=false;
-}
-function showGrandPrixResults(){
-  if(raceFlow.resultsShown)return;
-  raceFlow.resultsShown=true;
-  clearGrandPrixPodium();
-  setScreen('race');
-  if(gameState==='podium'){
-    gameState='finished';
-    $('finishScreen').style.display='flex';
-  }else finishRace();
-  $('againBtn').focus({preventScroll:true});
+  if(podium){podium.dispose();podium=null;podiumResolution=null;applyGraphicsQuality();}
+  $('podiumControls').hidden=true;$('podiumSkipBtn').hidden=true;$('podiumActions').hidden=true;$('podiumError').hidden=true;
+  $('podiumReplay').disabled=true;$('podiumHome').disabled=true;
+  $('helpText').hidden=false;delete document.body.dataset.podium;
 }
 function updateSkipButton(){
   const btn=$opt('gpSkipBtn');
@@ -870,7 +874,9 @@ function updateSkipButton(){
 function requestGrandPrixSkip(){
   if(!raceFlow.skipVisible){raceFlow.ignoredSkipPresses++;return false;}
   raceFlow.skipPresses++;
-  return finalizeGrandPrixClassification('skip');
+  if(!finalizeGrandPrixClassification('skip'))return false;
+  startGrandPrixPodium(true);
+  return true;
 }
 function stepFinishedGrandPrix(step){
   elapsed+=step;
@@ -882,7 +888,12 @@ function stepFinishedGrandPrix(step){
     if(aiCars.every(r=>r.finished))finalizeGrandPrixClassification('complete');
     else if(playerFinishWait>=GP_AUTO_FINALIZE_S)finalizeGrandPrixClassification('timeout');
   }
-  maybeStartGrandPrixPodium();
+  if(raceFlow.finalized){
+    // The 3D result must also be reachable when the parking queue becomes stationary.
+    const idle=raceFlow.parc.every(agent=>agent.parked||(agent.speed<.075&&Math.abs(agent.latVel)<.045));
+    raceFlow.parcStall=idle?raceFlow.parcStall+step:0;
+    if(raceFlow.allParked||raceFlow.parcStall>=PARC_STALL_LIMIT_S||elapsed-raceFlow.finalizedAt>=PARC_PRESENTATION_LIMIT_S)startGrandPrixPodium();
+  }
 }
 function updateFinishedHud(dt){
   raceFlow.uiTimer-=dt;if(raceFlow.uiTimer>0)return;raceFlow.uiTimer=.25;
@@ -1560,6 +1571,8 @@ function renderRecords(){
   const trackRecords=TRACKS.map((track,i)=>({track,i,time:trackBestTime(i)}));
   const setStat=(label,value,sub)=>`<div class="record-stat"><span>${label}</span><strong>${value}</strong><small>${sub}</small></div>`;
   const best=trackRecords.filter(x=>x.time>0).sort((a,b)=>a.time-b.time)[0];
+  const seasonRows=getCareerClassification().slice(0,10).map((row,index)=>`<div class="classification-row"><span>${String(index+1).padStart(2,'0')} &nbsp; ${row.id==='player'?escapeHTML(t('finish.you')):escapeHTML(row.name)}</span><span>${row.points} PTS · ${row.wins} W · ${row.completedRaces} FIN · ${Number.isFinite(row.bestLapTime)?fmtTime(row.bestLapTime):'—'}</span></div>`).join('');
+  $('recordsCareer').innerHTML=seasonRows||'<p>'+escapeHTML(t('finish.noSeason'))+'</p>';
   $('recordsStats').innerHTML=[setStat(t('records.completed'),stats.races||0,`TA ${stats.timeAttacks||0} · GP ${stats.grandPrix||0}`),setStat(t('records.gpWins'),stats.wins||0,t('records.podiums',{count:stats.podiums||0})),setStat(t('records.trackRecordsStat'),trackRecords.filter(x=>x.time>0).length+'/'+TRACKS.length,t('records.personalBests')),setStat(t('records.totalTime'),fmtTime(stats.totalTime||0),best?t('records.bestOn',{name:escapeHTML(best.track.name)}):t('records.noRecordYet'))].join('');
   $('trackRecords').innerHTML=`<table class="records-table"><thead><tr><th>${t('records.th.track')}</th><th>${t('records.th.style')}</th><th>${t('records.th.best')}</th></tr></thead><tbody>`+trackRecords.map(({track,i,time})=>`<tr><td>${String(i+1).padStart(2,'0')} · ${escapeHTML(track.name)}</td><td>${escapeHTML(trackTypeTag(track.type))}</td><td>${time>0?fmtTime(time):'--:--.---'}</td></tr>`).join('')+'</tbody></table>';
   const locale=getDateLocale();
@@ -1652,57 +1665,29 @@ function getLiveStandings(){
   });
   return racers;
 }
-function formatProgressStatus(racer){
-  if(racer.finished&&Number.isFinite(racer.finishTime))return `FINISH · ${fmtTime(racer.finishTime)}`;
-  const stageLength=trackLength*GP_STAGE_TRIGGER_RATIO;
-  const stage=Math.min(gpRoute.length,Math.floor(Math.max(0,racer.progress)/stageLength)+1);
-  const stageStart=(stage-1)*stageLength;
-  const stageDistance=stage===gpRoute.length?trackLength:stageLength;
-  const pct=Math.floor(clamp((racer.progress-stageStart)/stageDistance,0,1)*100);
-  return `DNF · STAGE ${stage} ${pct}%`;
-}
-function finishRace(showResults=true){
-  if(gameState==='finished'||gameState==='podium')return;
-  gameState=showResults?'finished':'podium';finishTime=gameMode==='grandprix'&&Number.isFinite(playerFinishTime)?playerFinishTime:elapsed;updateAudio();
-  const standings=gameMode==='grandprix'?getStandings():[];
-  const position=gameMode==='grandprix'?standings.findIndex(r=>r.isPlayer)+1:1;
-  const isBest=gameMode==='timeattack'&&(bestTime===0||finishTime<bestTime);
+function finishRace(){
+  if(gameState==='finished')return;
+  gameState='finished';finishTime=elapsed;updateAudio();
+  const isBest=bestTime===0||finishTime<bestTime;
   if(isBest){bestTime=finishTime;try{localStorage.setItem(trackBestKey(),String(bestTime));if(selectedTrackIndex===0)localStorage.setItem('ur_neon_best',String(bestTime));}catch(error){console.warn('Could not save personal best',error);showToast(t('toast.recordSaveFailed'));}}
-  saveRaceResult(position,isBest);
-  let reward=null,taReward=null;
-  if(gameMode==='grandprix'){
-    recordGrandPrixClassification(standings,gpRunId);
-    reward=gpRunReward(position,gpRunId,playerFinished);
-  }else taReward=timeAttackReward(timeAttackRunId);
-  updateBestUI();renderRecords();if(showResults){playSfx('finish');triggerFlash();}
+  saveRaceResult(1,isBest);
+  const taReward=timeAttackReward(timeAttackRunId);
+  updateBestUI();renderRecords();playSfx('finish');triggerFlash();
   $('resultTime').textContent=fmtTime(finishTime);
-  $('finishKicker').textContent=gameMode==='grandprix'?t('finish.gpKicker',{count:gpRoute.length}):t('finish.taKicker');const ordinal=t('position.ordinal',{position});
-  $('finishTitle').textContent=gameMode==='grandprix'?t(position===1?'finish.win':position<=3?'finish.podium':'finish.complete'):t('finish.courseComplete');
-  $('finishMessage').textContent=gameMode==='grandprix'?t('finish.gpMessage',{position:ordinal,count:gpRoute.length}):t('finish.taMessage',{track:trackDisplayName(selectedTrackIndex)});
-  $('resultTimeLabel').textContent=gameMode==='grandprix'?t('finish.gpTimeLabel',{count:gpRoute.length}):t('finish.taTimeLabel');
-  $('resultBest').textContent=gameMode==='grandprix'?t('finish.gpPosition',{position,difficulty:difficultyLabel(difficulty)}):(isBest?t('finish.newBest'):t('finish.personalBest',{time:fmtTime(bestTime)}));
-  if(gameMode==='grandprix'){
-    $('raceResults').style.display='block';
-    const eventRows=standings.slice(0,10).map((r,i)=>{
-      const pts=r.finished?(GP_POSITION_POINTS[i]||0):0;
-      const name=r.isPlayer?`<b>${t('finish.you')}</b>`:escapeHTML(r.name);
-      return `<div class="classification-row"><span>${String(i+1).padStart(2,'0')} &nbsp; ${name}</span><span>${formatProgressStatus(r)} · +${pts} PTS</span></div>`;
-    }).join('');
-    const seasonRows=getCareerClassification().slice(0,10).map((r,i)=>`<div class="classification-row"><span>${String(i+1).padStart(2,'0')} &nbsp; ${r.id==='player'?`<b>${t('finish.you')}</b>`:escapeHTML(r.name)}</span><span>${r.points} PTS · ${r.wins} W · ${r.completedRaces} FIN · ${Number.isFinite(r.bestLapTime)?fmtTime(r.bestLapTime):'BEST —'}</span></div>`).join('');
-    $('raceResults').innerHTML=`<b>${t('finish.classification')}</b>${eventRows}<div class="classification-season"><b>${t('finish.season')}</b>${seasonRows||`<div>${t('finish.noSeason')}</div>`}</div>`;
-  }else{$('raceResults').style.display='none';}
-  $('resultSplits').innerHTML=completedLapTimes.map((lapTime,i)=>`<span class="split-chip">${t(gameMode==='grandprix'?'finish.splitTrack':'finish.splitLap')} ${i+1}<b>${fmtTime(lapTime)}</b></span>`).join('');
-  const bestLap=completedLapTimes.length?Math.min(...completedLapTimes):finishTime;
-  $('resultSummary').textContent=gameMode==='grandprix'?t('finish.gpSummary',{time:fmtTime(bestLap),count:gpRoute.length,difficulty:difficultyLabel(difficulty)}):t('finish.taSummary',{time:fmtTime(finishTime),car:selectedCar.id,track:selectedTrack.name});
+  $('finishKicker').textContent=t('finish.taKicker');
+  $('finishTitle').textContent=t('finish.courseComplete');
+  $('finishMessage').textContent=t('finish.taMessage',{track:trackDisplayName(selectedTrackIndex)});
+  $('resultTimeLabel').textContent=t('finish.taTimeLabel');
+  $('resultBest').textContent=isBest?t('finish.newBest'):t('finish.personalBest',{time:fmtTime(bestTime)});
+  $('raceResults').style.display='none';
+  $('resultSplits').innerHTML=completedLapTimes.map((lapTime,i)=>`<span class="split-chip">${t('finish.splitLap')} ${i+1}<b>${fmtTime(lapTime)}</b></span>`).join('');
+  $('resultSummary').textContent=t('finish.taSummary',{time:fmtTime(finishTime),car:selectedCar.id,track:selectedTrack.name});
   const rewardPanel=$('resultReward');rewardPanel.classList.remove('bonus-pop');
-  const balanceLine=t('reward.balanceNext',{coins:fmtCoins(economy.coins),round:economy.gpRound});
-  rewardPanel.textContent=gameMode==='grandprix'
-    ?(reward?.paid
-      ?`${t('reward.gpPaid',{paid:fmtCoins(reward.paid),reason:reward.reason})}\n${t('reward.gpBreakdown',{placement:fmtCoins(reward.placement),top10:fmtCoins(reward.top10),round:fmtCoins(reward.roundBonus),completion:fmtCoins(reward.completion),streak:fmtCoins(reward.streak),champion:fmtCoins(reward.champion)})}\n${balanceLine}`
-      :`${t('reward.gpNone',{reason:reward?.reason||t('reason.noReward'),position:ordinal})}\n${balanceLine}`)
-    :`${t('reward.taBase',{base:taReward?.base||0})}\n${taReward?.bonusTriggered?t('reward.taBonus',{bonus:taReward.bonus}):t('reward.taNoBonus')}\n${t('reward.taTotal',{paid:fmtCoins(taReward?.paid||0),coins:fmtCoins(economy.coins)})}`;
-  if(gameMode==='timeattack'&&taReward?.bonusTriggered){rewardPanel.classList.add('bonus-pop');playSfx('coin');triggerFlash();}
-  if(showResults)$('finishScreen').style.display='flex';
+  rewardPanel.textContent=`${t('reward.taBase',{base:taReward.base})}
+${taReward.bonusTriggered?t('reward.taBonus',{bonus:taReward.bonus}):t('reward.taNoBonus')}
+${t('reward.taTotal',{paid:taReward.paid,coins:fmtCoins(economy.coins)})}`;
+  if(taReward.bonusTriggered){rewardPanel.classList.add('bonus-pop');playSfx('coin');triggerFlash();}
+  $('finishScreen').style.display='flex';
   $('speedFx').className='speed-fx';
 }
 function goToMenu(){inputManager.clear();resetRaceFlow();gameState='menu';updateAudio();gameMode='timeattack';aiFleet.visible=false;if(worldNeedsTimeAttackRebuild||builtRoadWidth!==roadWidthForMode('timeattack'))selectTrack(timeAttackTrackIndex,{silent:true});raceStartDistance=0;distanceAlong=0;speed=0;updateSpeedDisplay();laneOffset=0;vehicleYaw=trackYawAt(0);elapsed=0;updateTrackUI();$('hud').style.display='none';$('countdown').style.display='none';$('pauseScreen').style.display='none';$('finishScreen').style.display='none';$('soundBtn').style.display='none';$('speedFx').className='speed-fx';$('lapProgressFill').style.width='0%';screenHistory.length=0;activeScreen='race';enterScreen('menu');}
@@ -1750,8 +1735,11 @@ $('gpSkipBtn').addEventListener('click',event=>{event.currentTarget.blur();reque
 $('podiumSkipBtn').addEventListener('click',()=>{
   if(podium?.skip()){updatePodiumControls();$('podiumControls').focus({preventScroll:true});}
 });
-$('podiumResultsBtn').addEventListener('click',()=>{
-  if(podium?.phase==='aftermath')podium.finishOnce();
+$('podiumReplay').addEventListener('click',()=>{
+  if(gameState==='podium'&&!$('podiumReplay').disabled)beginRace('grandprix',true);
+});
+$('podiumHome').addEventListener('click',()=>{
+  if(gameState==='podium'&&!$('podiumHome').disabled)goToMenu();
 });
 $('soundBtn').addEventListener('click',()=>{setSoundEnabled(!soundEnabled);if(soundEnabled)playSfx('click')});
 $('recordsBtn').addEventListener('click',()=>{playSfx('click');openRecords()});
@@ -2098,10 +2086,12 @@ function updatePerformanceOverlay(now,frameMs){
   const averageFrameMs=frameTimeTotalMs/Math.max(1,perfFrames);
   const maximumFrameMs=frameTimeMaxMs;
   perfFrames=0;frameTimeTotalMs=0;frameTimeMaxMs=0;perfLast=now;
-  if(fps<38){slowFpsWindows++;stableFpsWindows=0}else if(fps>54){stableFpsWindows++;slowFpsWindows=0}else{slowFpsWindows=0;stableFpsWindows=0}
-  if(slowFpsWindows>=3&&!autoQualityReduced&&graphicsQuality!=='low'){
-    autoQualityReduced=true;renderer.setPixelRatio(Math.min(devicePixelRatio||1,1));renderer.shadowMap.enabled=false;
-  }else if(stableFpsWindows>=7&&autoQualityReduced){autoQualityReduced=false;applyGraphicsQuality()}
+  if(!podium){
+    if(fps<38){slowFpsWindows++;stableFpsWindows=0}else if(fps>54){stableFpsWindows++;slowFpsWindows=0}else{slowFpsWindows=0;stableFpsWindows=0}
+    if(slowFpsWindows>=3&&!autoQualityReduced&&graphicsQuality!=='low'){
+      autoQualityReduced=true;renderer.setPixelRatio(Math.min(devicePixelRatio||1,1));renderer.shadowMap.enabled=false;
+    }else if(stableFpsWindows>=7&&autoQualityReduced){autoQualityReduced=false;applyGraphicsQuality()}
+  }
   const badge=$('perfOverlay');if(badge&&badge.style.display!=='none')badge.textContent=`FPS ${Math.round(fps)} · FT ${averageFrameMs.toFixed(1)}/${maximumFrameMs.toFixed(1)}ms · DRAW ${renderer.info.render.calls} · TRI ${renderer.info.render.triangles.toLocaleString()} · ${autoQualityReduced?'AUTO LOW':'QUALITY '+graphicsQuality.toUpperCase()}`;
 }
 function animate(now){
@@ -2109,14 +2099,15 @@ function animate(now){
   const rawFrameMs=Math.max(0,now-last);
   const frameDt=clamp(rawFrameMs/1000,0,.10);last=now;
   if(podium){
-    podium.update(rawFrameMs/1000);
-    if(podium){
-      updatePodiumControls();
-      adjustPodiumResolution(rawFrameMs/1000);
+    const renderFrame=podium.update(rawFrameMs/1000);
+    updatePodiumControls();
+    if(renderFrame){
+      if(podium.phase==='show')adjustPodiumResolution(rawFrameMs/1000);
+      else if(podiumResolution.scale<1){podiumResolution.scale=1;applyGraphicsQuality();}
       renderer.render(podium.scene,podium.camera);
       updatePerformanceOverlay(now,rawFrameMs);
-      return;
     }
+    return;
   }
   if(gameState==='countdown'){
     countdownElapsed+=frameDt;const n=3-Math.floor(countdownElapsed);

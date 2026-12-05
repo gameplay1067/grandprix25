@@ -2,30 +2,25 @@ import type * as Three from 'three';
 import { clamp, lerp, smoothStep01 } from '../utils/math.js';
 import { PodiumPeople, turnToward } from './PodiumPeople.js';
 import type { PodiumGesture, PodiumPerson } from './PodiumPeople.js';
+import { BILLBOARD_BOTTOM, BILLBOARD_HEIGHT, BILLBOARD_WIDTH, BILLBOARD_Z, GrandPrixBillboard } from './GrandPrixBillboard.js';
+import type { ResultsTranslation } from './GrandPrixBillboard.js';
+import type { GrandPrixResults } from '../systems/RaceFlow.js';
 
 type ThreeApi = typeof Three;
 export const PODIUM_DURATION = 60;
 export const PODIUM_SKIP_DELAY = 5;
 export const PODIUM_EXIT_DURATION = 4.8;
+export const PODIUM_RESULTS_HOLD = 4.2;
 export const PODIUM_AFTERGLOW_DURATION = 4.5;
 
-export type PodiumPhase = 'show' | 'exit' | 'aftermath' | 'complete';
+export type PodiumPhase = 'show' | 'results' | 'exit' | 'aftermath';
 export const podiumSkipAvailable = (phase: PodiumPhase, time: number): boolean =>
   phase === 'show' && time >= PODIUM_SKIP_DELAY && time < PODIUM_DURATION;
 
 export interface PodiumEntry {
-  readonly id: string;
   readonly position: number;
-  readonly name: string;
-  readonly carName: string;
-  readonly time: string;
   readonly color: number;
   readonly model: Three.Object3D;
-}
-
-interface PodiumLabels {
-  event: string;
-  headline: string;
 }
 
 type Pose = { x: number; y: number; z: number; heading: number };
@@ -38,28 +33,32 @@ type Performer = {
   elevated: boolean;
   exitSide: number;
   exit?: Pose;
+  settle?: Pick<PodiumPerson, 'cue' | 'walk' | 'lookX' | 'lookY' | 'lookZ'>;
 };
 type Hall = {
   rank: number; x: number; top: number; tint: number;
   car: Three.Object3D; shadow: Three.Mesh; wheels: Three.Object3D[]; door: Three.Group;
-  driver: Performer; team: Performer[];
+  driver: Performer | null; team: Performer[];
 };
 
 const RANK_X = [0, -11, 11];
 const RANK_Y = [1.08, .68, .42];
 const RANK_COLOR = [0xffce72, 0x85d4fc, 0xff9972];
 const RANK_CSS = ['#ffce72', '#a2dfff', '#ffad8c'];
-const BOARD_Y = 7.5;
-const BOARD_Z = -8.8;
+const BOARD_Y = BILLBOARD_BOTTOM + BILLBOARD_HEIGHT / 2;
+const BOARD_Z = BILLBOARD_Z;
+const BOARD_TRAVEL = 12;
+const ROW_REVEAL_START = 40;
+const ROW_REVEAL_END = 47;
 const POINT_POOL = 544;
 const SPRAY_FIRST = 5.4;
 const FIREWORKS = [
-  { at: 49.7, x: -14.4, z: -6.0, color: 0x81d9ff, side: -1 },
-  { at: 50.6, x: 15.3, z: -6.8, color: 0xffb556, side: 1 },
-  { at: 52.15, x: -16, z: -8.5, color: 0xdd96ff, side: -1 },
-  { at: 53.5, x: 16.2, z: -7.7, color: 0xff797e, side: 1 },
-  { at: 55.0, x: -14.9, z: -6.6, color: 0xffe3a0, side: -1 },
-  { at: 55.7, x: 15.6, z: -6.3, color: 0x64dcf2, side: 1 },
+  { at: 49.7, x: -24.1, z: -6.0, color: 0x81d9ff, side: -1 },
+  { at: 50.6, x: 24.4, z: -6.8, color: 0xffb556, side: 1 },
+  { at: 52.15, x: -25.2, z: -8.5, color: 0xdd96ff, side: -1 },
+  { at: 53.5, x: 25.7, z: -7.7, color: 0xff797e, side: 1 },
+  { at: 55.0, x: -24.2, z: -6.6, color: 0xffe3a0, side: -1 },
+  { at: 55.7, x: 25.2, z: -6.3, color: 0x64dcf2, side: 1 },
 ] as const;
 
 const CAMERA_SHOTS = [
@@ -91,18 +90,22 @@ const facing = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 export class GrandPrixPodium {
   readonly scene: Three.Scene;
   readonly camera: Three.PerspectiveCamera;
-  readonly results: ReadonlyArray<Omit<PodiumEntry, 'model'>>;
+  private billboard: GrandPrixBillboard;
+  private readonly boards = new Map<boolean, GrandPrixBillboard>();
+  private readonly gantry: Three.Group;
+  private readonly cameraEye: Three.Vector3;
+  private readonly cameraAim: Three.Vector3;
+  private readonly placedBottle: Three.Vector3;
   private readonly resources = new Set<{ dispose(): void }>();
   private readonly stage: Three.Group;
   private readonly board: Three.Group;
   private readonly quietProps: Three.Group;
-  private readonly people: PodiumPeople;
+  private people: PodiumPeople | null;
   private readonly performers: Performer[] = [];
   private readonly halls: Hall[];
   private readonly lamps: Three.DirectionalLight[];
-  private readonly rows: Three.Mesh<Three.PlaneGeometry, Three.MeshBasicMaterial>[] = [];
   private readonly ambient: Three.HemisphereLight;
-  private readonly trophy: Three.Group;
+  private readonly trophy: Three.Group | null;
   private readonly bottles: Three.Group[];
   private readonly launchers: Three.Group[] = [];
   private readonly particles: Three.Points<Three.BufferGeometry, Three.ShaderMaterial>;
@@ -127,29 +130,39 @@ export class GrandPrixPodium {
   private readonly light: Three.MeshBasicMaterial;
   private readonly bottleGreen: Three.MeshStandardMaterial;
   private readonly bottleFoil: Three.MeshStandardMaterial;
-  private readonly finish: () => void;
   private elapsed = 0;
   private phaseTime = 0;
   private exitAt = 0;
   private state: PodiumPhase = 'show';
   private pointCount = 0;
   private boardProgress = 0;
-  private completed = false;
+  private rowsRevealed = 0;
+  private splitReveal = 0;
+  private rewardReveal = 0;
+  private dirty = true;
+  private revealStart = 0;
+  private boardStart = 0;
+  private splitsStart = 0;
+  private rewardStart = 0;
 
-  constructor(private readonly THREE: ThreeApi, entries: readonly PodiumEntry[], labels: PodiumLabels, aspect: number, finish: () => void) {
+  constructor(private readonly THREE: ThreeApi, entries: readonly PodiumEntry[], readonly results: GrandPrixResults,
+    private readonly translate: ResultsTranslation, aspect: number, private readonly direct: boolean) {
     if (entries.length !== 3 || entries.some((entry, index) => entry.position !== index + 1)) {
       throw new Error('A finalized top three is required for the Grand Prix podium.');
     }
-    this.results = Object.freeze(entries.map(({ model: _model, ...result }) => Object.freeze(result)));
-    this.finish = finish;
+    if (direct) this.state = 'results';
+    this.billboard = this.boardFace(aspect < .82);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0a1428);
     this.scene.fog = new THREE.FogExp2(0x131e36, .009);
-    this.camera = new THREE.PerspectiveCamera(38, aspect, .15, 170);
+    this.camera = new THREE.PerspectiveCamera(38, aspect, .55, 185);
     this.aim = new THREE.Vector3();
     this.target = new THREE.Vector3();
     this.sprayDirection = new THREE.Vector3();
     this.exitEye = new THREE.Vector3();
+    this.cameraEye = new THREE.Vector3();
+    this.cameraAim = new THREE.Vector3();
+    this.placedBottle = new THREE.Vector3();
     this.sprayOrigins = [new THREE.Vector3(), new THREE.Vector3()];
     this.exitAim = new THREE.Vector3();
     this.handoffs = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -157,6 +170,8 @@ export class GrandPrixPodium {
     this.stage = new THREE.Group();
     this.quietProps = new THREE.Group();
     this.board = new THREE.Group();
+    this.gantry = new THREE.Group();
+    this.stage.add(this.gantry);
     this.scene.add(this.stage, this.quietProps, this.board);
 
     this.stageBox = this.track(new THREE.BoxGeometry(1, 1, 1));
@@ -187,13 +202,13 @@ export class GrandPrixPodium {
     ];
 
     this.makeArena();
-    this.makeBoard(labels);
-    this.people = new PodiumPeople(THREE, this.scene, 64);
+    this.makeBoard();
+    this.people = direct ? null : new PodiumPeople(THREE, this.scene, 64);
     this.halls = entries.map((entry, index) => this.makeHall(entry, index));
-    this.makeSpectators();
-    this.trophy = this.makeTrophy();
-    this.bottles = [this.makeBottle(), this.makeBottle()];
-    this.scene.add(this.trophy, ...this.bottles);
+    if (!direct) this.makeSpectators();
+    this.trophy = direct ? null : this.makeTrophy();
+    this.bottles = direct ? [] : [this.makeBottle(), this.makeBottle()];
+    if (this.trophy) this.scene.add(this.trophy, ...this.bottles);
     this.makeAftermath();
     this.batchStageBoxes();
     this.particles = this.makeParticles();
@@ -274,23 +289,24 @@ export class GrandPrixPodium {
         this.box(stage, metal, x, .88, z, 9.4, .05, .054);
         for (const dx of [-4.7, -2.3, 0, 2.3, 4.7]) this.box(stage, metal, x + dx, .43, z, .055, .9, .055);
       }
-      this.box(stage, ink, side * 17.5, 3.55, -10.8, .44, 7.1, .48);
-      this.box(stage, metal, side * 17.5, 3.55, -10.54, .085, 7.1, .035);
-      this.box(stage, light, side * 17.5, 7.0, -10.5, 1.32, .16, .12);
+      this.box(stage, ink, side * 22.4, 3.55, -10.8, .44, 7.1, .48);
+      this.box(stage, metal, side * 22.4, 3.55, -10.54, .085, 7.1, .035);
+      this.box(stage, light, side * 22.4, 7.0, -10.5, 1.32, .16, .12);
       this.box(stage, ink, side * 14.5, 2, -11.0, 5.6, 4, .22);
       for (let slat = 0; slat < 5; slat++) {
         this.box(stage, metal, side * 14.5, .48 + slat * .72, -10.87, 5.2, .035, .025);
       }
       this.box(stage, ink, side * 27, 1.9, -7, 5.6, 3.8, .3);
     }
-    this.box(stage, metal, 0, 11.85, BOARD_Z - .4, 29, .32, .42);
-    for (const x of [-13.8, -8, 0, 8, 13.8]) {
-      this.box(stage, ink, x, 11.55, BOARD_Z - .32, .7, .32, .6);
-      this.box(stage, warm, x, 11.45, BOARD_Z, .55, .13, .12);
+    // The wide gantry stands behind the display, leaving the podium and exits unobstructed.
+    const gantryY = BOARD_Y + BILLBOARD_HEIGHT / 2 + BOARD_TRAVEL + .8;
+    for (const side of [-1, 1]) {
+      const x = side * (BILLBOARD_WIDTH / 2 + .75);
+      this.box(this.gantry, metal, x, gantryY / 2, BOARD_Z - .65, .55, gantryY, .75);
+      this.box(this.gantry, light, x, 3.35, BOARD_Z - .25, .12, 4, .05);
+      this.box(this.gantry, ink, x, .24, BOARD_Z - .65, 2.4, .48, 2);
     }
-    for (const x of [-11.8, 11.8]) {
-      this.box(stage, metal, x, 9.9, BOARD_Z - .25, .045, 4.0, .045);
-    }
+    this.box(this.gantry, metal, 0, gantryY, BOARD_Z - .65, BILLBOARD_WIDTH + 2.3, .6, .72);
     this.box(stage, ink, 0, .174, 9.45, 34, .034, .38);
     for (const x of [-13.5, -9, -4.5, 0, 4.5, 9, 13.5]) {
       this.box(stage, metal, x, .19, 9.45, 2.05, .018, .039);
@@ -322,58 +338,29 @@ export class GrandPrixPodium {
     return this.track(new this.THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
   }
 
-  private makeBoard(labels: PodiumLabels): void {
+  private boardFace(portrait: boolean): GrandPrixBillboard {
+    const cached = this.boards.get(portrait);
+    if (cached) return cached;
+    const face = this.track(new GrandPrixBillboard(this.THREE, this.results, this.translate, portrait));
+    this.boards.set(portrait, face);
+    return face;
+  }
+
+  private get boardY(): number { return BILLBOARD_BOTTOM + this.billboard.height / 2; }
+
+  private makeBoard(): void {
     const { board, ink, metal, warm, light } = this;
-    this.box(board, metal, 0, 0, 0, 25.3, 5.94, .46);
-    this.box(board, ink, 0, 0, .247, 24.9, 5.62, .065);
-    this.box(board, warm, 0, 2.86, .287, 24.9, .028, .038);
-    this.box(board, light, 0, -2.82, .287, 24.9, .028, .038);
-
-    const header = this.textPanel(1280, 94, (ctx, width, height) => {
-      ctx.fillStyle = '#132c43';
-      ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 46px system-ui, sans-serif';
-      ctx.fillText('GRANDPRIX 26', 25, 64);
-      ctx.font = '700 31px system-ui, sans-serif';
-      ctx.fillStyle = '#b6eaff';
-      ctx.textAlign = 'center';
-      ctx.fillText(labels.event, width * .53, 60, width * .29);
-      ctx.textAlign = 'right';
-      ctx.fillText(labels.headline, width - 25, 60, width * .26);
-    });
-    this.mesh(board, this.track(new this.THREE.PlaneGeometry(24.25, 1.30)), header, 0, 1.97, .29);
-
-    this.results.forEach((entry, index) => {
-      const top = index === 0;
-      const material = this.textPanel(1280, top ? 114 : 86, (ctx, width, height) => {
-        const gradient = ctx.createLinearGradient(0, 0, width, 0);
-        gradient.addColorStop(0, top ? '#46321f' : '#263945');
-        gradient.addColorStop(.54, '#19293c');
-        gradient.addColorStop(1, '#152539');
-        ctx.fillStyle = gradient;
-        ctx.fillRect(0, 0, width, height);
-        ctx.fillStyle = RANK_CSS[index];
-        ctx.fillRect(0, 0, 8, height);
-        ctx.textBaseline = 'middle';
-        ctx.font = `900 ${top ? 69 : 51}px system-ui, sans-serif`;
-        ctx.fillText(String(entry.position).padStart(2, '0'), 31, height / 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `800 ${top ? 59 : 47}px system-ui, sans-serif`;
-        ctx.fillText(entry.name, 146, height / 2, 430);
-        ctx.fillStyle = '#d5e5f0';
-        ctx.font = '700 31px system-ui, sans-serif';
-        ctx.fillText(entry.carName, 590, height / 2, 460);
-        ctx.textAlign = 'right';
-        ctx.font = '600 29px system-ui, monospace';
-        ctx.fillText(entry.time, width - 28, height / 2, 205);
-      });
-      material.transparent = true;
-      material.opacity = 0;
-      const row = this.mesh(board, this.track(new this.THREE.PlaneGeometry(24.25, top ? 1.40 : 1.07)), material, 0, [.51, -.81, -1.99][index], .29);
-      row.visible = false;
-      this.rows.push(row as Three.Mesh<Three.PlaneGeometry, Three.MeshBasicMaterial>);
-    });
+    const w = BILLBOARD_WIDTH, h = BILLBOARD_HEIGHT;
+    this.box(board, metal, 0, 0, 0, w + 1.15, h + .94, .7);
+    this.box(board, ink, 0, 0, .351, w + .47, h + .48, .06);
+    this.box(board, warm, 0, h / 2 + .29, .405, w + .56, .055, .055);
+    this.box(board, light, 0, -h / 2 - .29, .405, w + .56, .055, .055);
+    for (const side of [-1, 1]) {
+      this.box(board, metal, side * (w / 2 + .49), 0, .03, .23, h + 1, .45);
+      this.box(board, light, side * (w / 2 + .44), .17, .40, .044, h * .86, .038);
+      this.box(board, metal, side * 14, h / 2 + .62, -.2, .16, .55, .16);
+    }
+    board.add(this.billboard.face);
   }
 
   private rampHeight(top: number, z: number): number {
@@ -381,7 +368,7 @@ export class GrandPrixPodium {
   }
 
   private performer(spec: Parameters<PodiumPeople['add']>[0], origin: Pose, enterAt: number, cueAt: number, elevated: boolean, side: number): Performer {
-    const p = this.people.add(spec);
+    const p = this.people!.add(spec);
     const mark = { x: spec.x, y: spec.y, z: spec.z, heading: spec.facing ?? Math.PI };
     const performer = { person: p, origin, mark, enterAt, cueAt, elevated, exitSide: side };
     this.performers.push(performer);
@@ -458,6 +445,7 @@ export class GrandPrixPodium {
     const shadow = this.mesh(this.scene, this.track(new this.THREE.PlaneGeometry(bounds.x * 1.55, bounds.z * 1.20)), this.shadowMaterial, x, top + .014, 0);
     shadow.rotation.x = -Math.PI / 2;
     const offset = Math.max(1.26, bounds.x * .5);
+    if (this.direct) return { rank: entry.position, x, top, tint, car, shadow, wheels, door, driver: null, team: [] };
     const firstX = x + side * (offset + .20);
     const markX = x + side * 1.48;
     const driverGesture: PodiumGesture = index === 0 ? 'bottle' : index === 1 ? 'highFive' : 'trophy';
@@ -467,7 +455,7 @@ export class GrandPrixPodium {
     );
     door.position.set(x + side * (offset - .05), top + 1.07, .75);
     const gestures: PodiumGesture[][] = [
-      ['bottle', 'point', 'clap', 'wave'], ['highFive', 'clap', 'cheer', 'wave'], ['present', 'clap', 'cheer', 'wave'],
+      ['bottle', 'point', 'pump', 'cheer'], ['highFive', 'shoulder', 'cheer', 'clap'], ['present', 'pump', 'cheer', 'wave'],
     ];
     const team = gestures[index].map((gesture, member) => {
       const dx = [side * (index === 0 ? 3.0 : 2.42), -side * 2.65, side * 4.05, -side * 4.12][member];
@@ -484,7 +472,7 @@ export class GrandPrixPodium {
 
   private makeSpectators(): void {
     const palette = [0x4a899c, 0xad614f, 0x657690, 0x5d8890, 0x9c814e, 0x566b95, 0x9a6975, 0x667d68];
-    const gestures: PodiumGesture[] = ['clap', 'wave', 'cheer', 'clap', 'point', 'wave'];
+    const gestures: PodiumGesture[] = ['clap', 'wave', 'cheer', 'pump', 'point', 'cheer'];
     for (const side of [-1, 1]) {
       for (let row = 0; row < 3; row++) for (let col = 0; col < 6; col++) {
         const seed = 11 + row * 14 + col + (side + 1) * 20;
@@ -496,7 +484,7 @@ export class GrandPrixPodium {
           gesture: gestures[(row * 5 + col * 2 + (side === 1 ? row + 1 : 0)) % gestures.length], seed },
         { x, y, z, heading }, 0, 1.2 + 6.5 * hash(seed * 2), false, side);
       }
-      const x = side * 13.8;
+      const x = side * 15.8;
       this.performer({ x, y: .12, z: -6.85, facing: Math.PI, role: 'marshal', color: 0xc98443, gesture: 'point', seed: 94 + side },
         { x, y: .12, z: -6.85, heading: Math.PI }, 0, 34.4, false, side);
       const launcher = new this.THREE.Group();
@@ -566,6 +554,20 @@ export class GrandPrixPodium {
     const glassGeo = this.track(new this.THREE.LatheGeometry(glassProfile.map(([x, y]) => new this.THREE.Vector2(x, y)), 12));
     this.mesh(this.quietProps, glassGeo, glass, -1.86, 1.086, 4.36);
     this.mesh(this.quietProps, glassGeo, glass, -1.65, 1.086, 4.46);
+    const spent = this.track(new this.THREE.CylinderGeometry(.056, .066, .44, 9));
+    const foil = this.track(new this.THREE.CylinderGeometry(.063, .063, .046, 9));
+    for (const [i, side] of [-1, 1].entries()) {
+      const tool = new this.THREE.Group();
+      this.mesh(tool, spent, this.ink, 0, .22, 0);
+      this.mesh(tool, foil, this.warm, 0, .37, 0);
+      tool.rotation.z = Math.PI * .5 - .04;
+      tool.rotation.y = side * .6;
+      tool.position.set(side * 14.2, RANK_Y[i === 0 ? 1 : 2] + .067, -2.4);
+      this.quietProps.add(tool);
+      const ribbon = this.mesh(this.quietProps, geo, color, side * 13.3, RANK_Y[i === 0 ? 1 : 2] + .021, 3.8);
+      ribbon.rotation.set(-Math.PI / 2, 0, side * .5);
+      ribbon.scale.set(.51, .095, 1);
+    }
     this.quietProps.visible = false;
   }
 
@@ -617,7 +619,7 @@ export class GrandPrixPodium {
     this.pointCount = 0;
     const time = this.elapsed;
     const until = this.state === 'show' ? time : this.exitAt;
-    const champagne = this.state === 'show' || this.state === 'exit';
+    const champagne = !this.direct && (this.state === 'show' || this.elapsed - this.exitAt < 2.25);
     if (champagne) {
       for (const [index, bottle] of this.bottles.entries()) {
         const origin = this.state === 'show' ? bottle.position : this.sprayOrigins[index];
@@ -658,12 +660,12 @@ export class GrandPrixPodium {
           const x = effect.x + Math.cos(phi) * r * distance;
           const y = height + step * distance - 1.35 * blast * blast;
           const z = effect.z + Math.sin(phi) * r * distance;
-          const intersectsText = x > -12.7 && x < 12.7 && y < 10.55 && y > 4.5;
+          const intersectsText = this.board.visible && Math.abs(x) < BILLBOARD_WIDTH * .52 && y > BILLBOARD_BOTTOM + 1 && z > BOARD_Z;
           if (!intersectsText) this.point(x, y, z, effect.color, (1 - blast / 1.62) * (.69 + .25 * Math.sin(i + blast * 20)));
         }
       }
     }
-    if (this.state === 'aftermath') {
+    if (this.state === 'aftermath' && !this.direct && this.phaseTime < PODIUM_AFTERGLOW_DURATION) {
       for (let i = 0; i < 35; i++) {
         const haze = hash(i);
         this.point((hash(i * 7) - .5) * 26 + this.phaseTime * .18, 2.1 + 2.3 * haze + this.phaseTime * .35, -5.5 - hash(i * 27) * 6,
@@ -688,7 +690,10 @@ export class GrandPrixPodium {
 
   private performersAt(time: number): void {
     const lookUp = scale01(time, 32.8, 37.5) * (1 - scale01(time, 46, 50));
-    const cheer = scale01(time, 27, 30) * .23;
+    const champagneLift = scale01(time, 4.9, 6.4) * (1 - scale01(time, 10.8, 13.2)) * .18;
+    const revealLift = scale01(time, 39, 44) * (1 - scale01(time, 48.3, 51.5)) * .25;
+    const finale = scale01(time, 48, 50.7) * (1 - scale01(time, 56, 60)) * .36;
+    const cheer = scale01(time, 27, 30) * .19 + champagneLift + revealLift + finale;
     for (const actor of this.performers) {
       const { person: p, mark, origin, enterAt, cueAt } = actor;
       p.rightTarget = undefined;
@@ -703,17 +708,17 @@ export class GrandPrixPodium {
       let x = lerp(origin.x, mark.x, progress);
       let z = lerp(origin.z, mark.z, progress);
       if (p.role === 'marshal') {
-        const clear = scale01(time, 41.5, 45.8);
-        x += actor.exitSide * 2.85 * clear;
+        const clear = scale01(time, 38, 43.4);
+        x += actor.exitSide * 4.7 * clear;
         z += clear * .22;
-        this.setWalk(p, x, mark.y, z, turnToward(mark.heading, facing(actor.exitSide, .2), scale01(time, 41, 42.2)),
-          scale01(time, 41.5, 42.1) * (1 - scale01(time, 45.1, 45.8)), clear * 2.85);
+        this.setWalk(p, x, mark.y, z, turnToward(mark.heading, facing(actor.exitSide, .2), scale01(time, 37.6, 39.1)),
+          scale01(time, 38, 38.8) * (1 - scale01(time, 42.6, 43.4)), clear * 4.7);
       } else {
         const path = dx || dz ? turnToward(walkHeading, mark.heading, scale01(progress, .58, 1)) : mark.heading;
         this.setWalk(p, x, mark.y, z, path, walk, Math.hypot(dx, dz) * progress);
       }
-      const variation = .48 + .22 * Math.sin(time * .83 + p.seed);
-      p.cue = scale01(time, cueAt, cueAt + .9) * clamp(variation + cheer, 0, .98);
+      const variation = .61 + .28 * Math.sin(time * .83 + p.seed);
+      p.cue = scale01(time, cueAt, cueAt + .9) * clamp(variation + cheer, 0, 1);
       if (p.gesture === 'bottle' || p.gesture === 'trophy') p.cue = Math.max(p.cue, scale01(time, cueAt, cueAt + 1.1) * .86);
       const watcher = p.seed % 5 !== 0;
       const fireworks = scale01(time, 49.9, 51.6) * (1 - scale01(time, 55.8, 58.7));
@@ -725,9 +730,19 @@ export class GrandPrixPodium {
     }
 
     const second = this.halls[1], third = this.halls[2];
-    this.pairHands(second.driver.person, second.team[0].person, time, 12.85, 1.70, 2.65, this.handoffs[0], .9);
-    this.pairHands(second.driver.person, second.team[0].person, time, 18.45, 1.74, 2.8, this.handoffs[0], .7);
-    this.pairHands(third.driver.person, third.team[0].person, time, 21.7, 1.31, 3.23, this.handoffs[1], 1.6);
+    this.pairHands(second.driver!.person, second.team[0].person, time, 12.85, 1.70, 2.65, this.handoffs[0], .9);
+    this.pairHands(second.driver!.person, second.team[0].person, time, 18.45, 1.74, 2.8, this.handoffs[0], .7);
+    this.pairHands(third.driver!.person, third.team[0].person, time, 21.7, 1.31, 3.23, this.handoffs[1], 1.6);
+    const partner = second.team[0].person;
+    const driver = second.driver!.person;
+    const shoulder = scale01(time, 15.1, 15.85) * (1 - scale01(time, 17.7, 18.25));
+    if (shoulder) {
+      driver.x = lerp(driver.x, partner.x + .59, shoulder);
+      driver.heading = turnToward(driver.heading, Math.PI, shoulder);
+      partner.heading = turnToward(partner.heading, Math.PI, shoulder);
+      driver.rightTarget = this.handoffs[3].set(partner.x + .21, partner.y + 1.43, partner.z + .06);
+      partner.rightTarget = this.handoffs[4].set(driver.x - .17, driver.y + 1.43, driver.z + .03);
+    }
   }
 
   private pairHands(first: PodiumPerson, second: PodiumPerson, time: number, at: number, y: number, z: number, target: Three.Vector3, duration: number): void {
@@ -750,7 +765,7 @@ export class GrandPrixPodium {
       const { person: p, exit, elevated, exitSide: side } = actor;
       if (!exit) continue;
       p.rightTarget = undefined;
-      const step = scale01(time, 0, .3) * (1 - scale01(time, 4.52, PODIUM_EXIT_DURATION));
+      const step = scale01(time, .15, .62) * (1 - scale01(time, 4.52, PODIUM_EXIT_DURATION));
       if (elevated) {
         const hall = this.halls.find(candidate => Math.abs(candidate.x - actor.mark.x) < 5);
         if (!hall) continue;
@@ -779,20 +794,22 @@ export class GrandPrixPodium {
     const time = this.elapsed;
     const show = this.state === 'show';
     for (const [index, hall] of this.halls.entries()) {
-      const shift = scale01(time, 0, 2.15 - index * .11);
+      const shift = this.direct ? 1 : scale01(time, 0, 2.15 - index * .11);
       const travel = lerp(-4.35, .18, shift);
       hall.car.position.set(hall.x, hall.top, travel);
       hall.shadow.position.z = travel;
       for (const wheel of hall.wheels) wheel.rotation.x = -(travel + 4.35) / .47;
+      if (!hall.driver) continue;
       const open = scale01(time, hall.driver.enterAt - .29, hall.driver.enterAt + .36) *
         (1 - scale01(time, hall.driver.enterAt + 1, hall.driver.enterAt + 1.85));
       hall.door.visible = show && open > .02;
       hall.door.rotation.y = open * (index === 1 ? .91 : -.91);
     }
 
+    if (!this.trophy) return;
     const winner = this.halls[0];
     for (const [index, bottle] of this.bottles.entries()) {
-      const position = index === 0 ? winner.driver.person.rightHand : winner.team[0].person.rightHand;
+      const position = index === 0 ? winner.driver!.person.rightHand : winner.team[0].person.rightHand;
       if (show) {
         bottle.position.copy(position);
         bottle.position.y -= .139;
@@ -801,17 +818,33 @@ export class GrandPrixPodium {
         bottle.quaternion.setFromUnitVectors(this.aim, this.sprayDirection);
         bottle.scale.setScalar(scale01(time, 4.45 + index * .36, 5.0 + index * .36));
       }
-      bottle.visible = (show ? time : this.exitAt) >= 4.45 + index * .36 && (show || this.state === 'exit');
+      bottle.visible = (show ? time : this.exitAt) >= 4.45 + index * .36;
+      if (this.state === 'results' && !this.direct) {
+        bottle.position.copy(position);
+        bottle.position.y -= .14;
+      }
       if (this.state === 'exit') {
         bottle.position.copy(position);
         bottle.position.y -= .14;
+        if (index === 0) {
+          const lower = scale01(this.phaseTime, .12, 1.02);
+          bottle.position.lerp(this.placedBottle, lower);
+          bottle.rotation.z = lerp(bottle.rotation.z, Math.PI * .51, lower);
+        }
+      }
+      if (this.state === 'aftermath') {
+        bottle.visible = index === 0;
+        if (bottle.visible) {
+          bottle.position.copy(this.placedBottle);
+          bottle.rotation.set(.11, .45, Math.PI * .51);
+        }
       }
     }
 
     const third = this.halls[2];
     const storyTime = show ? time : this.exitAt;
-    const holder = storyTime < 22.0 ? third.team[0].person : third.driver.person;
-    this.trophy.visible = storyTime >= 18.7 && (show || this.state === 'exit');
+    const holder = storyTime < 22.0 ? third.team[0].person : third.driver!.person;
+    this.trophy.visible = storyTime >= 18.7 && this.state !== 'aftermath';
     this.trophy.position.copy(holder.rightHand);
     this.trophy.position.y -= .08;
     this.trophy.rotation.y = holder.heading;
@@ -828,22 +861,28 @@ export class GrandPrixPodium {
   }
 
   private updateBoard(): void {
-    const show = this.state === 'show';
-    this.boardProgress = show ? scale01(this.elapsed, 35.1, 43.0) :
-      lerp(scale01(this.exitAt, 35.1, 43.0), 1, scale01(this.elapsed - this.exitAt, .22, 3.55));
-    this.board.position.set(0, lerp(17.8, BOARD_Y, this.boardProgress), BOARD_Z);
-    this.board.visible = this.boardProgress > .015;
-    this.rows.forEach((row, index) => {
-      const start = 43.05 + index * 1.55;
-      const normal = scale01(this.elapsed, start, start + .54);
-      const skipped = scale01(this.elapsed - this.exitAt, 3.05 + index * .30, 3.51 + index * .30);
-      row.material.opacity = show ? normal : Math.max(scale01(this.exitAt, start, start + .54), skipped);
-      row.visible = row.material.opacity > 0;
-    });
+    if (this.state === 'show') {
+      this.boardProgress = scale01(this.elapsed, 34.4, 42.0);
+      this.rowsRevealed = this.results.rows.length * clamp((this.elapsed - ROW_REVEAL_START) / (ROW_REVEAL_END - ROW_REVEAL_START), 0, 1);
+      this.splitReveal = scale01(this.elapsed, 46.5, 47.65);
+      this.rewardReveal = scale01(this.elapsed, 47.65, 48.8);
+    } else if (this.state === 'results' && !this.direct) {
+      this.boardProgress = lerp(this.boardStart, 1, scale01(this.phaseTime, 0, .9));
+      this.rowsRevealed = lerp(this.revealStart, this.results.rows.length, scale01(this.phaseTime, .18, 1.16));
+      this.splitReveal = lerp(this.splitsStart, 1, scale01(this.phaseTime, .55, 1.16));
+      this.rewardReveal = lerp(this.rewardStart, 1, scale01(this.phaseTime, .63, 1.16));
+    } else {
+      this.boardProgress = 1;
+      this.rowsRevealed = this.results.rows.length;
+      this.splitReveal = 1;
+      this.rewardReveal = 1;
+    }
+    this.board.position.set(0, lerp(this.boardY + BOARD_TRAVEL, this.boardY, this.boardProgress), BOARD_Z);
+    this.board.visible = this.state !== 'show' || this.boardProgress > .005;
+    this.billboard.reveal(this.rowsRevealed, this.splitReveal, this.rewardReveal);
   }
 
   private shot(x: number, y: number, z: number, ax: number, ay: number, az: number): void {
-    // Pull back in narrower windows to keep both flanking podiums in view.
     const vertical = Math.tan(this.THREE.MathUtils.degToRad(this.camera.fov / 2));
     const widthDistance = 17.4 / (vertical * this.camera.aspect);
     const narrow = Math.max(0, widthDistance - 31);
@@ -851,28 +890,41 @@ export class GrandPrixPodium {
     this.aim.set(ax, ay, az);
   }
 
+  private resultsShot(wide = 0): void {
+    const vertical = Math.tan(this.THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const portrait = this.camera.aspect < .82;
+    const w = this.billboard.width, h = this.billboard.height;
+    const distance = Math.max((w * .565) / (vertical * this.camera.aspect), (h * .50 + 5.6) / vertical);
+    const boardLift = this.state === 'show' ? (1 - this.boardProgress) * BOARD_TRAVEL * .54 : 0;
+    this.cameraEye.set(1.3 + wide, this.boardY - (portrait ? 9 : 5.6) + boardLift, BOARD_Z + distance * (1 + wide * .15));
+    this.cameraAim.set(0, this.boardY - 2.45 + boardLift, BOARD_Z);
+  }
+
   private updateCamera(): void {
     const t = this.elapsed;
     if (this.state === 'show') {
-      let index = CAMERA_SHOTS.findIndex((shot) => shot[0] >= t);
-      if (index < 1) index = 1;
+      const index = Math.max(1, CAMERA_SHOTS.findIndex(shot => shot[0] >= t));
       const previous = CAMERA_SHOTS[index - 1];
       const next = CAMERA_SHOTS[index];
       const blend = scale01(t, previous[0], next[0]);
       this.shot(lerp(previous[1], next[1], blend), lerp(previous[2], next[2], blend), lerp(previous[3], next[3], blend),
         lerp(previous[4], next[4], blend), lerp(previous[5], next[5], blend), lerp(previous[6], next[6], blend));
+      const boardFrame = scale01(t, 34, 42);
+      this.resultsShot(scale01(t, 49, 50.5) * (1 - scale01(t, 55.6, 58.9)));
+      this.camera.position.lerp(this.cameraEye, boardFrame);
+      this.aim.lerp(this.cameraAim, boardFrame);
     } else {
-      const after = this.state === 'aftermath' ? this.phaseTime : 0;
-      const progress = this.state === 'exit' ? scale01(this.phaseTime, 0, PODIUM_EXIT_DURATION) : 1;
-      this.shot(lerp(2.7, .42, scale01(after, 0, 4.5)), 7.9, lerp(35.4, 33.7, scale01(after, 0, 4.5)), 0, 4.85, -1.52);
-      // Interpolate from the current world-space view so a skip during any shot preserves framing.
-      this.camera.position.lerp(this.exitEye, 1 - progress);
-      this.aim.lerp(this.exitAim, 1 - progress);
+      const enteringResults = this.state === 'results' && !this.direct;
+      const blend = enteringResults ? scale01(this.phaseTime, 0, 1.05) : 1;
+      this.resultsShot(this.direct && this.state === 'results' ? .45 * (1 - scale01(this.phaseTime, 0, 1.1)) : 0);
+      this.camera.position.copy(this.cameraEye).lerp(this.exitEye, 1 - blend);
+      this.aim.copy(this.cameraAim).lerp(this.exitAim, 1 - blend);
     }
     this.camera.lookAt(this.aim);
   }
 
   get phase(): PodiumPhase { return this.state; }
+  get boardVisible(): boolean { return this.board.visible; }
   get skipAvailable(): boolean { return podiumSkipAvailable(this.state, this.elapsed); }
 
   skip(): boolean {
@@ -881,72 +933,125 @@ export class GrandPrixPodium {
     this.phaseTime = 0;
     this.exitEye.copy(this.camera.position);
     this.exitAim.copy(this.aim);
+    this.revealStart = this.rowsRevealed;
+    this.boardStart = this.boardProgress;
+    this.splitsStart = this.splitReveal;
+    this.rewardStart = this.rewardReveal;
+    this.freezeSprayOrigins();
+    for (const actor of this.performers) {
+      const { cue, walk, lookX, lookY, lookZ } = actor.person;
+      actor.settle = { cue, walk, lookX, lookY, lookZ };
+    }
+    this.state = 'results';
+    return true;
+  }
+
+  private settlePerformers(): void {
+    const settle = scale01(this.phaseTime, 0, .93);
+    for (const actor of this.performers) {
+      if (!actor.settle) continue;
+      const { person, settle: from } = actor;
+      person.walk = lerp(from.walk, 0, settle);
+      person.cue = lerp(from.cue, .10, settle);
+      person.lookX = lerp(from.lookX, person.x * .31, settle);
+      person.lookY = lerp(from.lookY, this.boardY * .83, settle);
+      person.lookZ = lerp(from.lookZ, BOARD_Z, settle);
+    }
+  }
+
+  private freezeSprayOrigins(): void {
     this.bottles.forEach((bottle, index) => this.sprayOrigins[index].copy(bottle.position));
+  }
+
+  private beginExit(): void {
     for (const actor of this.performers) {
       const { x, y, z, heading } = actor.person;
       actor.exit = { x, y, z, heading };
     }
+    if (this.bottles.length) {
+      const origin = this.bottles[0].position;
+      this.placedBottle.set(origin.x + .22, this.halls[0].top + .105, origin.z - .38);
+    }
     this.state = 'exit';
-    return true;
+  }
+
+  private beginAftermath(): void {
+    this.state = 'aftermath';
+    if (this.direct) this.phaseTime = PODIUM_AFTERGLOW_DURATION;
+    for (const actor of this.performers) actor.person.visible = false;
+    this.people?.dispose();
+    this.people = null;
   }
 
   resize(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.fov = aspect < 1 ? 52 : 37;
+    this.camera.far = aspect < .4 ? 245 : 185;
+    const face = this.boardFace(aspect < .82);
+    if (face !== this.billboard) {
+      this.billboard.face.removeFromParent();
+      this.billboard = face;
+      this.board.add(face.face);
+    }
+    this.board.scale.set(face.width / BILLBOARD_WIDTH, face.height / BILLBOARD_HEIGHT, 1);
+    this.gantry.scale.set(face.width / BILLBOARD_WIDTH,
+      (BILLBOARD_BOTTOM + face.height + BOARD_TRAVEL + .8) / (BILLBOARD_BOTTOM + BILLBOARD_HEIGHT + BOARD_TRAVEL + .8), 1);
     this.camera.updateProjectionMatrix();
+    this.dirty = true;
   }
 
-  update(deltaSeconds: number): void {
-    if (this.completed || !Number.isFinite(deltaSeconds) || deltaSeconds < 0) return;
+  update(deltaSeconds: number): boolean {
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) return false;
+    if (this.state === 'aftermath' && this.phaseTime >= PODIUM_AFTERGLOW_DURATION && !this.dirty) return false;
+    this.dirty = false;
     this.elapsed += deltaSeconds;
     this.phaseTime += deltaSeconds;
     if (this.state === 'show' && this.elapsed >= PODIUM_DURATION) {
-      this.finishOnce();
-      return;
+      this.exitAt = PODIUM_DURATION;
+      this.phaseTime = this.elapsed - PODIUM_DURATION;
+      this.performersAt(PODIUM_DURATION);
+      this.freezeSprayOrigins();
+      this.beginExit();
+    }
+    if (this.state === 'results' && this.phaseTime >= PODIUM_RESULTS_HOLD) {
+      this.phaseTime -= PODIUM_RESULTS_HOLD;
+      if (this.direct) this.beginAftermath();
+      else this.beginExit();
     }
     if (this.state === 'exit' && this.phaseTime >= PODIUM_EXIT_DURATION) {
-      this.state = 'aftermath';
       this.phaseTime -= PODIUM_EXIT_DURATION;
-      for (const actor of this.performers) actor.person.visible = false;
-      this.people.update(this.elapsed);
-    }
-    if (this.state === 'aftermath' && this.phaseTime >= PODIUM_AFTERGLOW_DURATION) {
-      this.finishOnce();
-      return;
+      this.beginAftermath();
     }
     if (this.state === 'show') this.performersAt(this.elapsed);
+    else if (this.state === 'results') this.settlePerformers();
     else if (this.state === 'exit') this.exitPerformers(this.phaseTime);
-    if (this.state !== 'aftermath') this.people.update(this.elapsed);
+    this.people?.update(this.elapsed);
     this.updateProps();
     this.updateBoard();
     this.updateEffects();
-    const cooling = this.state === 'show' ? 0 : scale01(this.elapsed - this.exitAt, 1.3, PODIUM_EXIT_DURATION);
+    const cooling = this.state === 'aftermath' ? 1 :
+      this.state === 'exit' ? scale01(this.phaseTime, .9, PODIUM_EXIT_DURATION) : this.direct ? .75 : 0;
     this.ambient.intensity = lerp(2.75, 1.65, cooling);
     this.lamps[0].intensity = lerp(3.15, 1.9, cooling);
     this.lamps[1].intensity = lerp(1.75, 1.05, cooling);
     this.lamps[2].intensity = lerp(1.1, .55, cooling);
     this.quietProps.visible = this.state === 'aftermath' || this.state === 'exit' && this.phaseTime > 2.7;
     this.updateCamera();
-  }
-
-  finishOnce(): void {
-    if (this.completed) return;
-    this.completed = true;
-    this.state = 'complete';
-    this.finish();
+    return true;
   }
 
   diagnostics() {
     return {
-      phase: this.state, time: this.elapsed, phaseTime: this.phaseTime, skipAvailable: this.skipAvailable,
-      results: this.results, board: this.boardProgress, rows: this.rows.map(row => row.material.opacity),
+      phase: this.state, time: this.elapsed, phaseTime: this.phaseTime, skipAvailable: this.skipAvailable, direct: this.direct,
+      results: this.results, board: this.boardProgress, boardVisible: this.board.visible && this.board.parent === this.scene,
+      rowsRevealed: Math.floor(this.rowsRevealed), splits: this.splitReveal, reward: this.rewardReveal,
       people: this.performers.filter(actor => actor.person.visible).length,
       particles: this.pointCount, aftermath: this.quietProps.visible,
     };
   }
 
   dispose(): void {
-    this.people.dispose();
+    this.people?.dispose();
     for (const resource of this.resources) resource.dispose();
     this.resources.clear();
     this.scene.clear();
